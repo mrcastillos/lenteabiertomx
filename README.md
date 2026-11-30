@@ -68,7 +68,7 @@ Toda la plataforma opera sincronizada en tiempo real con **Firebase Cloud Firest
 | `favoriteLogs` | Registro en vivo de fotografías marcadas como favoritas ❤️ (con miniatura, correo y teléfono del cliente) para selección de álbum o retoque. |
 
 ### Reglas de Seguridad (`firestore.rules`), Esquema (`firebase-blueprint.json`) y Anti-Spam
-- **Cero Envío Masivo de Correos / Cero Riesgo de Spam o Baneo:** La plataforma **no** envía correos automáticos masivos (SMTP/newsletter/bots) ni mensajes automatizados por WhatsApp. Las notificaciones viven dentro del propio Backend (campanita sincronizada en Firestore) y cualquier contacto por WhatsApp se abre manualmente bajo acción directa del usuario (`https://wa.me/...`).
+- **Reportes Consolidados Anti-Spam (9:00 AM y 9:00 PM CDMX):** En lugar de saturar la bandeja con correos por cada clic, la función programada `/api/activity-digest` revisa las ventanas de **21:00–09:00** y **09:00–21:00** y envía un único resumen consolidado **únicamente cuando existen nuevas descargas o favoritos**. Si no hubo actividad en la ventana, **no se envía ningún correo**.
 - **Listas Blancas Estrictas (`keys().hasOnly(...)`) en Todas las Colecciones:** `firestore.rules` bloquea campos no declarados, inyecciones de propiedades ocultas y documentos inflados en `galleries`, `siteConfig`, `inquiries`, `downloadLogs`, `favoriteLogs` y `users`.
 - **Validación Estricta de Correo, Teléfono y Límites:** Validación por expresión regular de correo electrónico en servidor (`firestore.rules`) y cliente, validación obligatoria de teléfono numérico de **10 dígitos**, estado inicial forzado `status == 'nuevo'` en cotizaciones, campo trampa invisible anti-bots (*honeypot*) y enfriamiento anti-duplicados en formularios y registros de descarga.
 - **Protección de Integridad & Cuota:** Bloqueo total de borrado sobre `siteConfig/main`, límite acotado (`+1` por actualización) en el contador `viewsCount`, tope en arreglos de notificaciones (`<= 300` IDs) y proxy `/api/download` protegido contra URLs privadas o locales.
@@ -84,12 +84,12 @@ Toda la plataforma opera sincronizada en tiempo real con **Firebase Cloud Firest
 - **Identidad Visual Unificada:** El logotipo y favicon configurados en el CMS se reflejan automáticamente en la barra superior, pie de página, ventana de inicio de sesión, modal de descarga con PIN, acceso administrativo, portal de clientes y encabezado de cada galería.
 
 ### 2. Galerías Editoriales, Encuadre Íntegro, Ordenamiento, Vistas y Favoritos
-- **Portadas Íntegras sin Recortes (`object-contain` + Fondo Ambiental):** Tanto las tarjetas del catálogo como el banner principal de cada galería muestran la fotografía completa respetando su proporción original (horizontal, cuadrada o vertical) sobre un halo ambiental difuminado, garantizando que nunca se corten rostros ni bordes en PC, tablet o móvil.
+- **Portadas Íntegras y Clicables (`object-contain` + Visor Directo):** Tanto las tarjetas del catálogo como el banner principal de cada galería muestran la fotografía completa respetando su proporción original sobre un halo ambiental difuminado. Al hacer clic sobre la fotografía de portada dentro de una galería, se abre directamente en el visor de alta definición.
 - **Cabecera Editorial Responsiva:** Barra editorial limpia de tres zonas debajo de la portada (marca, título principal y botón *"Ver galería"*), descripción y metadatos sin encimarse sobre la fotografía.
 - **Ordenamiento Manual de Colecciones (`displayOrder`):** Desde el panel de Backend puedes subir o bajar el orden en que aparecen tus galerías en el catálogo público.
 - **Ordenamiento Rápido de Fotografías:** Dentro de cada galería y dentro del mismo visor **Lightbox**, los clientes pueden ordenar al instante por **Orden original**, **Más recientes**, **Más antiguas**, **Nombre A–Z** o **Aleatorio** (con botón de mezcla).
 - **Indicadores en Tiempo Real:** Cada colección muestra sus insignias de privacidad (🔒), marca de agua (🛡️), **contador de vistas único por sesión (👁️)** y **contador en vivo de fotografías favoritas (❤️)** sincronizado con Firestore.
-- **Visor Lightbox Inmersivo:** Zoom táctil/clic, pantalla completa, navegación por teclado o flechas, selección de favoritos y ficha técnica **EXIF** condicional cuando la fotografía contiene metadatos genuinos.
+- **Visor Lightbox Inmersivo:** Pantalla completa, navegación por teclado o flechas, selección de favoritos, ficha técnica **EXIF** condicional y **nombre discreto centrado debajo de cada fotografía**.
 
 ### 3. Exportador de Portafolio Profesional en PDF (Sin IA, con Fecha Viva & QR)
 Disponible directamente en la cabecera del Backend mediante el botón **`Exportar Portafolio (PDF)`**:
@@ -103,9 +103,9 @@ Integrada en el encabezado del panel **Backend**:
 - **Centro Unificado de Alertas:** Agrupa automáticamente las últimas **descargas** (individuales y `.ZIP`), **favoritos** ❤️ marcados por clientes y **cotizaciones** recibidas en Contacto, con miniatura de la foto y tiempo relativo.
 - **Limpieza Sincronizada entre Navegadores y Dispositivos:** El estado de notificaciones leídas (`clearedBeforeMs` y `readIds`) se guarda en Firestore (`siteConfig/main.adminNotifications`), de modo que al marcar leídas o eliminar notificaciones en una computadora o celular, permanecen limpias al iniciar sesión en cualquier otro navegador o dispositivo.
 
-### 5. Enlaces Compartibles Directos y Fechas de Vigencia
-- **URL Directa por Galería (`?galeria=<slug-o-id>`):** Los botones **Compartir** y las invitaciones generadas para **WhatsApp** desde el panel administrativo copian un enlace directo a la colección.
-- **Desbloqueo Automático por Enlace Privado:** Si alguien abre el enlace directo de una colección privada con PIN de apertura, se muestra automáticamente un modal de desbloqueo con el logotipo del estudio antes de revelar las fotos.
+### 5. Enlaces Compartibles Directos (Galería y Fotografía Exacta) y Vigencia
+- **URL Directa por Galería (`?galeria=<slug-o-id>`) y por Fotografía (`&foto=<id>`):** Desde la vista de galería se comparte el enlace de la colección completa; al pulsar **Compartir** dentro del visor **Lightbox**, se copia el enlace directo de la fotografía exacta que se está visualizando.
+- **Desbloqueo Automático por Enlace Privado:** Si alguien abre el enlace directo de una colección o fotografía privada con PIN de apertura, se muestra automáticamente un modal de desbloqueo con el logotipo del estudio antes de revelar exactamente esa vista.
 - **Fecha de Expiración Opcional:** Al crear o editar una galería puedes definir una fecha límite (con atajos de **+30 días**, **+90 días**, fecha manual o **Sin límite**). Al vencer la vigencia, los clientes siguen viendo la galería con marca de agua en pantalla, pero se deshabilitan automáticamente las descargas individuales y en `.ZIP`.
 
 ### 6. Portal Privado de Clientes, Descargas (.JPG / .ZIP), Validación 10 Dígitos & Auditoría
@@ -148,9 +148,11 @@ lenteabiertomx/
 │   └── workflows/
 │       └── deploy.yml                  # Despliegue automático a GitHub Pages
 ├── api/
+│   ├── activity-digest.ts              # Reporte programado anti-spam 9 AM y 9 PM (Resend + Firestore)
 │   └── download.ts                     # Endpoint serverless seguro para descarga limpia de archivos
 ├── firebase-blueprint.json             # Definición estructural de colecciones Firestore
 ├── firestore.rules                     # Reglas de seguridad, validación y anti-spam de Cloud Firestore
+├── vercel.json                         # Programación Cron (09:00 y 21:00 CDMX) para reportes de actividad
 ├── src/
 │   ├── components/
 │   │   ├── AdminAuthModal.tsx          # Acceso validado al panel Backend
@@ -244,8 +246,9 @@ npm run lint
 
 ### Opción A: Vercel (Recomendado)
 1. Conecta tu repositorio en [Vercel](https://vercel.com) (`Add New... → Project`).
-2. Vercel detecta automáticamente Vite (`npm run build` / `bun run build`, salida `dist`) y la función `/api/download`.
-3. Cada push a la rama `main` despliega automáticamente la nueva versión en vivo.
+2. Vercel detecta automáticamente Vite (`npm run build` / `bun run build`, salida `dist`), las funciones `/api/download` y `/api/activity-digest`, y los dos cron jobs diarios configurados en `vercel.json` (`0 15 * * *` = 9:00 AM CDMX y `0 3 * * *` = 9:00 PM CDMX).
+3. En **Vercel → Settings → Environment Variables**, agrega `CRON_SECRET` y `RESEND_API_KEY` (y opcionalmente `REPORT_TO_EMAIL` / `REPORT_FROM_EMAIL`) para activar los reportes consolidados de descargas y favoritos.
+4. Cada push a la rama `main` despliega automáticamente la nueva versión en vivo.
 
 ### Opción B: GitHub Pages
 El repositorio incluye `.github/workflows/deploy.yml`. En GitHub ve a **Settings → Pages → Source** y selecciona **`GitHub Actions`** para compilar y publicar automáticamente.

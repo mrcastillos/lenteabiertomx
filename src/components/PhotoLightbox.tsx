@@ -197,7 +197,7 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
   };
 
   const handleShare = () => {
-    navigator.clipboard.writeText(getGalleryShareUrl(gallery));
+    navigator.clipboard.writeText(getGalleryShareUrl(gallery, currentPhoto.id));
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2500);
   };
@@ -299,8 +299,8 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
           <button
             onClick={handleShare}
             className="p-2 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
-            title="Copiar enlace"
-            aria-label="Compartir"
+            title="Copiar enlace de esta fotografía"
+            aria-label="Compartir fotografía"
           >
             {copiedLink ? <Check className="w-5 h-5 text-emerald-400" /> : <Share2 className="w-5 h-5" />}
           </button>
@@ -340,32 +340,36 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
       </header>
 
       {/* Main Photo View Area */}
-      <div className="relative flex-1 flex items-center justify-center p-2 sm:p-6 overflow-hidden">
+      <div className="relative flex-1 flex flex-col items-center justify-center p-2 sm:p-6 overflow-hidden">
         {/* Navigation Arrows */}
-        <button
-          onClick={handlePrev}
-          className="absolute left-3 sm:left-6 z-30 p-3 rounded-full bg-black/40 hover:bg-black/80 text-white/80 hover:text-white backdrop-blur-sm border border-white/10 transition-all hover:scale-105"
-          aria-label="Foto anterior"
-        >
-          <ChevronLeft className="w-6 h-6" />
-        </button>
+        {photos.length > 1 && (
+          <>
+            <button
+              onClick={handlePrev}
+              className="absolute left-3 sm:left-6 z-30 p-3 rounded-full bg-black/40 hover:bg-black/80 text-white/80 hover:text-white backdrop-blur-sm border border-white/10 transition-all hover:scale-105"
+              aria-label="Foto anterior"
+            >
+              <ChevronLeft className="w-6 h-6" />
+            </button>
 
-        <button
-          onClick={handleNext}
-          className="absolute right-3 sm:right-6 z-30 p-3 rounded-full bg-black/40 hover:bg-black/80 text-white/80 hover:text-white backdrop-blur-sm border border-white/10 transition-all hover:scale-105"
-          aria-label="Foto siguiente"
-        >
-          <ChevronRight className="w-6 h-6" />
-        </button>
+            <button
+              onClick={handleNext}
+              className="absolute right-3 sm:right-6 z-30 p-3 rounded-full bg-black/40 hover:bg-black/80 text-white/80 hover:text-white backdrop-blur-sm border border-white/10 transition-all hover:scale-105"
+              aria-label="Foto siguiente"
+            >
+              <ChevronRight className="w-6 h-6" />
+            </button>
+          </>
+        )}
 
         {/* Photo Container with Protection Layer and Watermark */}
-        <div className="relative max-w-full max-h-[82vh] flex items-center justify-center">
+        <div className="relative max-w-full max-h-[75vh] sm:max-h-[77vh] flex items-center justify-center">
           <img
             src={currentPhoto.url}
             alt={currentPhoto.title}
             draggable={false}
             onContextMenu={(e) => e.preventDefault()}
-            className="max-h-[80vh] max-w-[92vw] object-contain select-none shadow-2xl rounded-sm protected-photo"
+            className="max-h-[73vh] sm:max-h-[75vh] max-w-[92vw] object-contain select-none shadow-2xl rounded-sm protected-photo"
           />
 
           {/* Watermark overlay (only visible in viewer, never on downloaded file!) */}
@@ -378,6 +382,16 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
             onDragStart={(e) => e.preventDefault()}
           />
         </div>
+
+        {/* Discrete Centered Photo Name Below Image */}
+        {currentPhoto.title && (
+          <p
+            className="mt-2.5 sm:mt-3 px-4 max-w-[88vw] sm:max-w-2xl text-center text-[11px] sm:text-xs text-zinc-400/85 font-light tracking-[0.06em] truncate select-text"
+            title={currentPhoto.title}
+          >
+            {currentPhoto.title}
+          </p>
+        )}
 
         {/* EXIF / Info Drawer (Bottom-sheet on mobile, floating panel on desktop) */}
         {showInfo && (

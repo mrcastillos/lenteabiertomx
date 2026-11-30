@@ -151,11 +151,55 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     [sortedPhotos, filterFavoritesOnly, favorites]
   );
 
+  const matchingCoverPhoto = useMemo(
+    () =>
+      gallery.photos.find(
+        (p) =>
+          p.url === gallery.coverPhotoUrl ||
+          (p.thumbnailUrl && p.thumbnailUrl === gallery.coverPhotoUrl)
+      ) || null,
+    [gallery.photos, gallery.coverPhotoUrl]
+  );
+
+  const syntheticCoverPhoto = useMemo<Photo | null>(() => {
+    if (!gallery.coverPhotoUrl) return null;
+    return {
+      id: '__cover__',
+      title: `${gallery.title} — Portada`,
+      url: gallery.coverPhotoUrl,
+      thumbnailUrl: gallery.coverPhotoUrl,
+      dateAdded: gallery.createdAt || new Date().toISOString(),
+    };
+  }, [gallery.coverPhotoUrl, gallery.title, gallery.createdAt]);
+
+  const isViewingStandaloneCover = selectedPhotoId === '__cover__' && Boolean(syntheticCoverPhoto);
+
   const selectedPhotoIndex = useMemo(() => {
     if (!selectedPhotoId) return null;
+    if (selectedPhotoId === '__cover__' && syntheticCoverPhoto) return 0;
     const idx = displayedPhotos.findIndex((p) => p.id === selectedPhotoId);
     return idx >= 0 ? idx : null;
-  }, [selectedPhotoId, displayedPhotos]);
+  }, [selectedPhotoId, displayedPhotos, syntheticCoverPhoto]);
+
+  const handleOpenCoverLightbox = () => {
+    if (!gallery.coverPhotoUrl) return;
+    if (matchingCoverPhoto) {
+      if (filterFavoritesOnly && !favorites.includes(matchingCoverPhoto.id)) {
+        setFilterFavoritesOnly(false);
+      }
+      if (onOpenLightbox) {
+        onOpenLightbox(matchingCoverPhoto.id);
+      } else {
+        setInternalSelectedPhotoId(matchingCoverPhoto.id);
+      }
+      return;
+    }
+    if (onOpenLightbox) {
+      onOpenLightbox('__cover__');
+    } else {
+      setInternalSelectedPhotoId('__cover__');
+    }
+  };
 
   const handleChangeSortOrder = (nextOrder: PhotoSortOrder) => {
     setSortOrder(nextOrder);
@@ -408,12 +452,20 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           aria-hidden="true"
         />
         <div className="relative z-10 w-full max-w-6xl mx-auto px-3 sm:px-8 py-4 sm:py-6 flex items-center justify-center">
-          <img
-            src={gallery.coverPhotoUrl}
-            alt={gallery.title}
-            className="w-auto h-auto max-w-full max-h-[48vh] sm:max-h-[58vh] lg:max-h-[66vh] object-contain rounded-lg sm:rounded-xl shadow-2xl border border-white/10 select-none"
-            draggable={false}
-          />
+          <button
+            type="button"
+            onClick={handleOpenCoverLightbox}
+            className="group relative inline-flex items-center justify-center rounded-lg sm:rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 cursor-zoom-in"
+            aria-label={`Ver fotografía de portada de ${gallery.title}`}
+            title="Clic para visualizar la portada"
+          >
+            <img
+              src={gallery.coverPhotoUrl}
+              alt={gallery.title}
+              className="w-auto h-auto max-w-full max-h-[48vh] sm:max-h-[58vh] lg:max-h-[66vh] object-contain rounded-lg sm:rounded-xl shadow-2xl border border-white/10 group-hover:border-amber-400/40 group-hover:scale-[1.005] transition-all duration-300 select-none"
+              draggable={false}
+            />
+          </button>
         </div>
       </section>
 
@@ -798,7 +850,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
       {selectedPhotoIndex !== null && (
         <PhotoLightbox
           gallery={gallery}
-          photos={displayedPhotos}
+          photos={isViewingStandaloneCover && syntheticCoverPhoto ? [syntheticCoverPhoto] : displayedPhotos}
           currentIndex={selectedPhotoIndex}
           isOpen={selectedPhotoIndex !== null}
           onClose={() => {
@@ -809,6 +861,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             }
           }}
           onNavigate={(newIdx) => {
+            if (isViewingStandaloneCover) return;
             const target = displayedPhotos[newIdx];
             if (target) {
               if (onNavigateLightbox) {
@@ -818,7 +871,11 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               }
             }
           }}
-          isFavorite={favorites.includes(displayedPhotos[selectedPhotoIndex]?.id || '')}
+          isFavorite={
+            isViewingStandaloneCover && syntheticCoverPhoto
+              ? favorites.includes(syntheticCoverPhoto.id)
+              : favorites.includes(displayedPhotos[selectedPhotoIndex]?.id || '')
+          }
           onToggleFavorite={onToggleFavorite}
           onRequestPin={handleRequestPinFromLightbox}
           onRequestFavorite={handleLightboxRequestFav}

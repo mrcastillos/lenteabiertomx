@@ -1207,13 +1207,19 @@ export function getGalleryFavoriteCount(
   }
 }
 
-export function getGalleryShareUrl(gallery: Gallery): string {
+export function getGalleryShareUrl(gallery: Gallery, photoId?: string): string {
   const identifier = gallery.slug || gallery.id;
-  if (typeof window === 'undefined') return `?galeria=${encodeURIComponent(identifier)}`;
+  const fallback = photoId
+    ? `?galeria=${encodeURIComponent(identifier)}&foto=${encodeURIComponent(photoId)}`
+    : `?galeria=${encodeURIComponent(identifier)}`;
+  if (typeof window === 'undefined') return fallback;
   const url = new URL(window.location.href);
   url.search = '';
   url.hash = '';
   url.searchParams.set('galeria', identifier);
+  if (photoId) {
+    url.searchParams.set('foto', photoId);
+  }
   return url.toString();
 }
 

@@ -83,6 +83,13 @@ export default function App() {
       return null;
     }
   });
+  const [pendingSharedPhotoId, setPendingSharedPhotoId] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('foto');
+    } catch {
+      return null;
+    }
+  });
   const [privateLinkGallery, setPrivateLinkGallery] = useState<Gallery | null>(null);
   const [privateLinkPinInput, setPrivateLinkPinInput] = useState('');
   const [privateLinkPinError, setPrivateLinkPinError] = useState(false);
@@ -335,6 +342,7 @@ export default function App() {
     try {
       const url = new URL(window.location.href);
       url.searchParams.delete('galeria');
+      url.searchParams.delete('foto');
       return url.pathname + url.search + url.hash;
     } catch {
       return window.location.pathname || '/';
@@ -368,6 +376,7 @@ export default function App() {
     } catch {}
 
     const shareUrl = getGalleryShareUrl(gallery);
+    const photoShareUrl = initialPhotoId ? getGalleryShareUrl(gallery, initialPhotoId) : shareUrl;
     const currentDepth = getCurrentHistoryDepth();
 
     if (options?.replaceHistory) {
@@ -380,7 +389,7 @@ export default function App() {
           photoId: initialPhotoId || null,
           depth: currentDepth,
         },
-        shareUrl
+        photoShareUrl
       );
     } else {
       pushAppHistoryState(
@@ -404,7 +413,7 @@ export default function App() {
             photoId: initialPhotoId,
             depth: currentDepth + 2,
           },
-          shareUrl
+          photoShareUrl
         );
       }
     }
@@ -425,7 +434,7 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Resolve deep-linked gallery (?galeria=slug-or-id) once galleries load
+  // Resolve deep-linked gallery (?galeria=slug-or-id&foto=photo-id) once galleries load
   useEffect(() => {
     if (!pendingSharedSlug || galleries.length === 0) return;
     const cleanTarget = pendingSharedSlug.trim().toLowerCase();
@@ -442,25 +451,44 @@ export default function App() {
       setPrivateLinkPinInput('');
       setPrivateLinkPinError(false);
     } else {
-      handleSelectGallery(matched, undefined, { replaceHistory: true });
+      const targetPhotoId = pendingSharedPhotoId || undefined;
+      setPendingSharedPhotoId(null);
+      handleSelectGallery(matched, targetPhotoId, { replaceHistory: true });
     }
-  }, [pendingSharedSlug, galleries]);
+  }, [pendingSharedSlug, pendingSharedPhotoId, galleries]);
 
   const handleOpenLightbox = (photoId: string) => {
     const currentDepth = getCurrentHistoryDepth();
-    pushAppHistoryState({
-      lenteApp: true,
-      tab: currentTab,
-      galleryId: selectedGallery?.id || null,
-      lightbox: true,
-      photoId,
-      depth: currentDepth + 1,
-    });
+    const targetUrl = selectedGallery ? getGalleryShareUrl(selectedGallery, photoId) : undefined;
+    pushAppHistoryState(
+      {
+        lenteApp: true,
+        tab: currentTab,
+        galleryId: selectedGallery?.id || null,
+        lightbox: true,
+        photoId,
+        depth: currentDepth + 1,
+      },
+      targetUrl
+    );
     setPreviewPhotoId(photoId);
   };
 
   // Navigating Prev/Next inside Lightbox must NOT push extra history entries
   const handleNavigateLightbox = (photoId: string) => {
+    if (selectedGallery) {
+      replaceAppHistoryState(
+        {
+          lenteApp: true,
+          tab: currentTab,
+          galleryId: selectedGallery.id,
+          lightbox: true,
+          photoId,
+          depth: getCurrentHistoryDepth(),
+        },
+        getGalleryShareUrl(selectedGallery, photoId)
+      );
+    }
     setPreviewPhotoId(photoId);
   };
 
@@ -469,6 +497,19 @@ export default function App() {
     if (state?.lenteApp && state.lightbox && (state.depth ?? 0) > 0) {
       window.history.back();
     } else {
+      if (selectedGallery) {
+        replaceAppHistoryState(
+          {
+            lenteApp: true,
+            tab: currentTab,
+            galleryId: selectedGallery.id,
+            lightbox: false,
+            photoId: null,
+            depth: getCurrentHistoryDepth(),
+          },
+          getGalleryShareUrl(selectedGallery)
+        );
+      }
       setPreviewPhotoId(null);
     }
   };
@@ -800,10 +841,12 @@ export default function App() {
                 const validDlPin = (privateLinkGallery.downloadPin || '').trim().toLowerCase();
                 if (attempt && (attempt === validOpenPin || (validDlPin && attempt === validDlPin))) {
                   const target = privateLinkGallery;
+                  const targetPhotoId = pendingSharedPhotoId || undefined;
                   setGalleryPinVerifiedInSession(target.id);
                   setPrivateLinkGallery(null);
                   setPrivateLinkPinError(false);
-                  handleSelectGallery(target, undefined, { replaceHistory: true });
+                  setPendingSharedPhotoId(null);
+                  handleSelectGallery(target, targetPhotoId, { replaceHistory: true });
                 } else {
                   setPrivateLinkPinError(true);
                 }

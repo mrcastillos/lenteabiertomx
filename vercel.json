@@ -1,0 +1,12 @@
+{
+  "crons": [
+    {
+      "path": "/api/activity-digest?slot=morning",
+      "schedule": "0 15 * * *"
+    },
+    {
+      "path": "/api/activity-digest?slot=evening",
+      "schedule": "0 3 * * *"
+    }
+  ]
+}
