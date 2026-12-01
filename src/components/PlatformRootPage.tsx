@@ -167,6 +167,10 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
       setFormError('Por favor escribe tu nombre completo.');
       return;
     }
+    if (cleanSlug === 'api' || cleanSlug === 'assets' || cleanSlug === 'manual') {
+      setFormError(`La ruta "/${cleanSlug}" está reservada por el sistema. Elige otro nombre para tu estudio.`);
+      return;
+    }
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
       setFormError('Por favor ingresa un correo electrónico válido.');
       return;

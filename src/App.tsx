@@ -13,6 +13,7 @@ import { AdminAuthModal } from './components/AdminAuthModal';
 import { InstagramFeed } from './components/InstagramFeed';
 import { PlatformRootPage } from './components/PlatformRootPage';
 import { RootAdminConsole } from './components/RootAdminConsole';
+import { PhotographerManualPage } from './components/PhotographerManualPage';
 import { CloudSyncToast } from './components/CloudSyncToast';
 import {
   Gallery,
@@ -194,7 +195,13 @@ export default function App() {
 
   // Subscribe to tenant-scoped Firestore collections for the active photographer
   useEffect(() => {
-    if (tenantResolution.isPlatformRoot || tenantResolution.notFound) return;
+    if (
+      tenantResolution.isPlatformRoot ||
+      tenantResolution.isManualPage ||
+      tenantResolution.notFound
+    ) {
+      return;
+    }
 
     setActiveTenantId(activeTenantId);
     const loadedGalleries = getStoredGalleries();
@@ -247,11 +254,35 @@ export default function App() {
       unsubUsers();
       unsubFavoriteLogs();
     };
-  }, [activeTenantId, tenantResolution.isPlatformRoot, tenantResolution.notFound]);
+  }, [
+    activeTenantId,
+    tenantResolution.isPlatformRoot,
+    tenantResolution.isManualPage,
+    tenantResolution.notFound,
+  ]);
 
-  // Dynamically update document title, meta description, and favicon from CMS or Platform Root
+  // Dynamically update document title, meta description, and favicon from CMS, Platform Root, or Manual
   useEffect(() => {
     let link: HTMLLinkElement | null = document.querySelector("link[rel*='icon']");
+    const existingRobots = document.querySelector('meta[name="robots"]');
+
+    if (tenantResolution.isManualPage) {
+      document.title = 'Manual de Importación y Uso · StudioPhoto';
+      if (!existingRobots) {
+        const robotsMeta = document.createElement('meta');
+        robotsMeta.name = 'robots';
+        robotsMeta.content = 'noindex, nofollow';
+        document.getElementsByTagName('head')[0].appendChild(robotsMeta);
+      } else {
+        existingRobots.setAttribute('content', 'noindex, nofollow');
+      }
+      if (link) link.removeAttribute('href');
+      return;
+    }
+
+    if (existingRobots) {
+      existingRobots.remove();
+    }
 
     if (tenantResolution.isPlatformRoot) {
       document.title = 'StudioPhoto · Plataforma de Portafolios Fotográficos';
@@ -302,7 +333,7 @@ export default function App() {
     rootStyle.setProperty('--theme-accent', appTheme.accentColor || DEFAULT_APPEARANCE.accentColor);
     rootStyle.setProperty('--theme-accent-contrast', getReadableContrastColor(appTheme.accentColor || DEFAULT_APPEARANCE.accentColor));
     rootStyle.setProperty('--theme-border', light ? 'rgba(0, 0, 0, 0.1)' : 'rgba(255, 255, 255, 0.08)');
-  }, [siteContent, tenantResolution.isPlatformRoot]);
+  }, [siteContent, tenantResolution.isPlatformRoot, tenantResolution.isManualPage]);
 
   const handleSaveGalleries = async (newGalleries: Gallery[]) => {
     const prevById = new Map(galleries.map((item) => [item.id, item]));
@@ -748,6 +779,15 @@ export default function App() {
   const activePreset = (siteContent?.appearance || DEFAULT_APPEARANCE).preset || 'default';
   const isLightTheme = isLightColor((siteContent?.appearance || DEFAULT_APPEARANCE).backgroundColor);
   const tenantValidity = getPhotographerValidityStatus(activeTenant);
+
+  if (tenantResolution.isManualPage) {
+    return (
+      <>
+        <PhotographerManualPage />
+        <CloudSyncToast />
+      </>
+    );
+  }
 
   if (tenantResolution.isPlatformRoot) {
     if (isSuperAdmin && !previewRootLanding) {

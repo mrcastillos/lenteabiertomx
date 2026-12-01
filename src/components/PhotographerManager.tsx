@@ -254,7 +254,7 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
       return;
     }
 
-    if (cleanSlug === 'api' || cleanSlug === 'assets') {
+    if (cleanSlug === 'api' || cleanSlug === 'assets' || cleanSlug === 'manual') {
       setFeedback({
         isError: true,
         message: `La ruta "/${cleanSlug}" está reservada por el sistema. Usa otro identificador.`,

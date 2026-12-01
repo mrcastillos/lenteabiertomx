@@ -48,6 +48,7 @@ import {
 import { PortfolioExportModal } from './PortfolioExportModal';
 import { AdminNotificationBell } from './AdminNotificationBell';
 import { PhotographerManager } from './PhotographerManager';
+import { PhotographerManualPage } from './PhotographerManualPage';
 import {
   Gallery,
   Photo,
@@ -155,6 +156,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     | 'favorites'
     | 'siteCms'
     | 'users'
+    | 'manual'
     | 'photographers'
     | 'superAdmin'
   >('galleries');
@@ -1242,6 +1244,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         >
           <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
           <span>Usuarios & Seguridad ({userList.length})</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('manual')}
+          className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-1.5 ${
+            activeTab === 'manual'
+              ? 'bg-amber-500 text-black font-bold shadow-lg shadow-amber-500/20'
+              : 'text-amber-300/90 hover:text-amber-200 bg-amber-500/10 border border-amber-500/20'
+          }`}
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          <span>Manual</span>
         </button>
 
         {isSuperAdmin && (
@@ -6716,6 +6730,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* TAB: PRIVATE PHOTOGRAPHER MANUAL (ONLY IN BACKEND) */}
+      {activeTab === 'manual' && (
+        <PhotographerManualPage
+          embedded
+          studioSlug={activeTenant?.slug}
+          brandName={studioName}
+          onNavigateAdminTab={(tab) => setActiveTab(tab)}
+        />
       )}
 
       {/* MODAL: CONFIRM GALLERY DELETE (FREES FIRESTORE SPACE) */}

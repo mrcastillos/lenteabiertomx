@@ -14,6 +14,9 @@ import {
   Phone,
   MapPin,
   Clock,
+  BookOpen,
+  Copy,
+  Check,
 } from 'lucide-react';
 import {
   BookingInquiry,
@@ -23,6 +26,7 @@ import {
 } from '../types';
 import {
   DEFAULT_TENANT_ID,
+  PLATFORM_BASE_URL,
   PLATFORM_INQUIRIES_TENANT_ID,
   getTenantPublicUrl,
   sanitizePhotographerSlug,
@@ -60,6 +64,7 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
   onPreviewLanding,
 }) => {
   const [activeTab, setActiveTab] = useState<RootTab>('spaces');
+  const [copiedManualLink, setCopiedManualLink] = useState(false);
   const [selectedTenantId, setSelectedTenantId] = useState<string>(DEFAULT_TENANT_ID);
   const [prefillFromLead, setPrefillFromLead] = useState<PhotographerPrefillRequest | null>(null);
 
@@ -270,6 +275,40 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard.writeText(`${PLATFORM_BASE_URL}/manual`);
+                setCopiedManualLink(true);
+                setTimeout(() => setCopiedManualLink(false), 2200);
+              }}
+              className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-200 transition-colors"
+              title="Copiar enlace privado del Manual de Importación y API Key para enviar a fotógrafos contratados"
+            >
+              {copiedManualLink ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="text-emerald-300">Link Manual Copiado</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Copiar Link Manual</span>
+                </>
+              )}
+            </button>
+
+            <a
+              href="/manual"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-200 transition-colors"
+              title="Abrir Manual de Uso e Importación"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-amber-400" />
+              <span>Manual</span>
+            </a>
+
             <a
               href={`/${DEFAULT_TENANT_ID}`}
               target="_blank"

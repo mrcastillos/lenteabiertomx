@@ -71,7 +71,7 @@ export function sanitizePhotographerSlug(raw: string): string {
     .slice(0, 60);
 }
 
-const RESERVED_PATH_SEGMENTS = new Set(['api', 'assets', 'favicon.ico', 'index.html']);
+const RESERVED_PATH_SEGMENTS = new Set(['api', 'assets', 'favicon.ico', 'index.html', 'manual']);
 
 export function extractSlugFromPathname(pathname: string = ''): string | null {
   try {
@@ -90,6 +90,21 @@ export function extractSlugFromPathname(pathname: string = ''): string | null {
     return candidate;
   } catch {
     return null;
+  }
+}
+
+export function isManualPathname(pathname: string = ''): boolean {
+  try {
+    const cleanPath = (pathname || (typeof window !== 'undefined' ? window.location.pathname : '/'))
+      .split('?')[0]
+      .split('#')[0];
+    const parts = cleanPath
+      .split('/')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    return parts.length === 1 && parts[0] === 'manual';
+  } catch {
+    return false;
   }
 }
 
@@ -146,8 +161,9 @@ export function resolveTenantFromList(
   pathname?: string,
   hostname?: string
 ): {
-  mode: 'platform-root' | 'tenant' | 'not-found';
+  mode: 'platform-root' | 'manual' | 'tenant' | 'not-found';
   isPlatformRoot: boolean;
+  isManualPage: boolean;
   tenant: PhotographerTenant | null;
   requestedSlug: string | null;
   notFound: boolean;
@@ -159,6 +175,17 @@ export function resolveTenantFromList(
   )
     .trim()
     .toLowerCase();
+
+  if (isManualPathname(pathname)) {
+    return {
+      mode: 'manual',
+      isPlatformRoot: false,
+      isManualPage: true,
+      tenant: null,
+      requestedSlug: 'manual',
+      notFound: false,
+    };
+  }
 
   // 1. Explicit URL path segment (studiophotomx.vercel.app/<slug>) takes precedence
   const pathSlug = extractSlugFromPathname(pathname);
@@ -172,6 +199,7 @@ export function resolveTenantFromList(
       return {
         mode: 'tenant',
         isPlatformRoot: false,
+        isManualPage: false,
         tenant: matched,
         requestedSlug: pathSlug,
         notFound: false,
@@ -180,6 +208,7 @@ export function resolveTenantFromList(
     return {
       mode: 'not-found',
       isPlatformRoot: false,
+      isManualPage: false,
       tenant: null,
       requestedSlug: pathSlug,
       notFound: true,
@@ -197,6 +226,7 @@ export function resolveTenantFromList(
       return {
         mode: 'tenant',
         isPlatformRoot: false,
+        isManualPage: false,
         tenant: byDomain,
         requestedSlug: byDomain.slug,
         notFound: false,
@@ -208,6 +238,7 @@ export function resolveTenantFromList(
   return {
     mode: 'platform-root',
     isPlatformRoot: true,
+    isManualPage: false,
     tenant: null,
     requestedSlug: null,
     notFound: false,
