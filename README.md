@@ -68,7 +68,7 @@ Toda la plataforma opera sincronizada en tiempo real con **Firebase Cloud Firest
 | `favoriteLogs` | Registro en vivo de fotografías marcadas como favoritas ❤️ (con miniatura, correo y teléfono del cliente) para selección de álbum o retoque. |
 
 ### Reglas de Seguridad (`firestore.rules`), Esquema (`firebase-blueprint.json`) y Anti-Spam
-- **Reportes Consolidados Anti-Spam (9:00 AM y 9:00 PM CDMX):** En lugar de saturar la bandeja con correos por cada clic, la función programada `/api/activity-digest` revisa las ventanas de **21:00–09:00** y **09:00–21:00** y envía un único resumen consolidado **únicamente cuando existen nuevas descargas o favoritos**. Si no hubo actividad en la ventana, **no se envía ningún correo**.
+- **Reportes Diurnos Anti-Spam (9 AM, 11 AM, 1 PM, 3 PM, 5 PM, 7 PM y 9 PM CDMX):** En lugar de saturar la bandeja con correos por cada clic ni molestar por la noche, `/api/activity-digest` envía un resumen **únicamente si existen nuevas descargas o favoritos**: a las **9:00 AM** consolida la actividad nocturna (**21:00–09:00**), y a las **11:00, 13:00, 15:00, 17:00, 19:00 y 21:00** reporta cada bloque de 2 horas durante el día. Sin actividad nueva, no se envía ningún correo.
 - **Listas Blancas Estrictas (`keys().hasOnly(...)`) en Todas las Colecciones:** `firestore.rules` bloquea campos no declarados, inyecciones de propiedades ocultas y documentos inflados en `galleries`, `siteConfig`, `inquiries`, `downloadLogs`, `favoriteLogs` y `users`.
 - **Validación Estricta de Correo, Teléfono y Límites:** Validación por expresión regular de correo electrónico en servidor (`firestore.rules`) y cliente, validación obligatoria de teléfono numérico de **10 dígitos**, estado inicial forzado `status == 'nuevo'` en cotizaciones, campo trampa invisible anti-bots (*honeypot*) y enfriamiento anti-duplicados en formularios y registros de descarga.
 - **Protección de Integridad & Cuota:** Bloqueo total de borrado sobre `siteConfig/main`, límite acotado (`+1` por actualización) en el contador `viewsCount`, tope en arreglos de notificaciones (`<= 300` IDs) y proxy `/api/download` protegido contra URLs privadas o locales.
@@ -148,11 +148,11 @@ lenteabiertomx/
 │   └── workflows/
 │       └── deploy.yml                  # Despliegue automático a GitHub Pages
 ├── api/
-│   ├── activity-digest.ts              # Reporte programado anti-spam 9 AM y 9 PM (Resend + Firestore)
+│   ├── activity-digest.ts              # Reporte programado anti-spam (9 AM, 11, 13, 15, 17, 19 y 21h CDMX)
 │   └── download.ts                     # Endpoint serverless seguro para descarga limpia de archivos
 ├── firebase-blueprint.json             # Definición estructural de colecciones Firestore
 ├── firestore.rules                     # Reglas de seguridad, validación y anti-spam de Cloud Firestore
-├── vercel.json                         # Programación Cron (09:00 y 21:00 CDMX) para reportes de actividad
+├── vercel.json                         # Programación Cron diurna en Vercel (09:00 a 21:00 CDMX)
 ├── src/
 │   ├── components/
 │   │   ├── AdminAuthModal.tsx          # Acceso validado al panel Backend
@@ -246,7 +246,7 @@ npm run lint
 
 ### Opción A: Vercel (Recomendado)
 1. Conecta tu repositorio en [Vercel](https://vercel.com) (`Add New... → Project`).
-2. Vercel detecta automáticamente Vite (`npm run build` / `bun run build`, salida `dist`), las funciones `/api/download` y `/api/activity-digest`, y los dos cron jobs diarios configurados en `vercel.json` (`0 15 * * *` = 9:00 AM CDMX y `0 3 * * *` = 9:00 PM CDMX).
+2. Vercel detecta automáticamente Vite (`npm run build` / `bun run build`, salida `dist`), las funciones `/api/download` y `/api/activity-digest`, y los cron jobs diurnos configurados en `vercel.json` (9:00 AM, 11:00 AM, 1:00 PM, 3:00 PM, 5:00 PM, 7:00 PM y 9:00 PM CDMX).
 3. En **Vercel → Settings → Environment Variables**, agrega `CRON_SECRET` y `RESEND_API_KEY` (y opcionalmente `REPORT_TO_EMAIL` / `REPORT_FROM_EMAIL`) para activar los reportes consolidados de descargas y favoritos.
 4. Cada push a la rama `main` despliega automáticamente la nueva versión en vivo.
 

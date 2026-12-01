@@ -45,6 +45,10 @@ function constantTimeEquals(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+const DEFAULT_FIREBASE_PROJECT_ID = 'gen-lang-client-0708350282';
+const DEFAULT_FIREBASE_DATABASE_ID =
+  'ai-studio-lenteabiertomxpo-af97de98-2490-4ff9-a4f5-856c77a23e4e';
+
 function getFirebaseConfig(): { projectId: string; databaseId: string } {
   const envProject = (process.env.FIREBASE_PROJECT_ID || '').trim();
   const envDb = (process.env.FIREBASE_DATABASE_ID || '').trim();
@@ -54,14 +58,21 @@ function getFirebaseConfig(): { projectId: string; databaseId: string } {
 
   try {
     const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
-    const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-    return {
-      projectId: envProject || parsed.projectId,
-      databaseId: envDb || parsed.firestoreDatabaseId || '(default)',
-    };
+    if (fs.existsSync(configPath)) {
+      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      return {
+        projectId: envProject || parsed.projectId || DEFAULT_FIREBASE_PROJECT_ID,
+        databaseId: envDb || parsed.firestoreDatabaseId || DEFAULT_FIREBASE_DATABASE_ID,
+      };
+    }
   } catch {
-    throw new Error('No se encontró configuración válida de Firebase para el reporte.');
+    // Fall back to embedded public Firebase config below
   }
+
+  return {
+    projectId: envProject || DEFAULT_FIREBASE_PROJECT_ID,
+    databaseId: envDb || DEFAULT_FIREBASE_DATABASE_ID,
+  };
 }
 
 function getCdmxDateParts(date: Date): {
@@ -106,11 +117,41 @@ function cdmxWallTimeToUtcMs(year: number, month: number, day: number, hour: num
   return candidate;
 }
 
+const SCHEDULE_SLOTS: Record<number, { spanHours: number; label: string }> = {
+  9: { spanHours: 12, label: '9:00 AM (Nocturno 21:00–09:00)' },
+  11: { spanHours: 2, label: '11:00 AM (09:00–11:00)' },
+  13: { spanHours: 2, label: '1:00 PM (11:00–13:00)' },
+  15: { spanHours: 2, label: '3:00 PM (13:00–15:00)' },
+  17: { spanHours: 2, label: '5:00 PM (15:00–17:00)' },
+  19: { spanHours: 2, label: '7:00 PM (17:00–19:00)' },
+  21: { spanHours: 2, label: '9:00 PM (19:00–21:00)' },
+};
+
+function parseSlotHour(slotParam: string | undefined, currentCdmxHour: number): number {
+  const normalized = (slotParam || '').trim().toLowerCase();
+  if (normalized === 'morning' || normalized === 'matutino') return 9;
+  if (normalized === 'evening' || normalized === 'nocturno') return 21;
+
+  const numeric = Number(normalized);
+  if (Number.isInteger(numeric) && numeric in SCHEDULE_SLOTS) {
+    return numeric;
+  }
+
+  // Fallback: pick the most recent daytime boundary <= currentCdmxHour (or 21 if overnight)
+  const validHours = [9, 11, 13, 15, 17, 19, 21];
+  let best = 21;
+  for (const h of validHours) {
+    if (h <= currentCdmxHour) best = h;
+  }
+  return best;
+}
+
 function resolveDigestWindow(
   slotParam: string | undefined,
+  hoursParam: string | undefined,
   now: Date
 ): {
-  slot: 'morning' | 'evening';
+  slot: string;
   slotLabel: string;
   windowLabel: string;
   startMs: number;
@@ -118,49 +159,6 @@ function resolveDigestWindow(
   startIso: string;
   endIso: string;
 } {
-  const { year, month, day, hour } = getCdmxDateParts(now);
-  const normalizedSlot = (slotParam || '').trim().toLowerCase();
-
-  let slot: 'morning' | 'evening';
-  if (normalizedSlot === 'morning' || normalizedSlot === 'matutino') {
-    slot = 'morning';
-  } else if (normalizedSlot === 'evening' || normalizedSlot === 'nocturno') {
-    slot = 'evening';
-  } else {
-    slot = hour >= 18 || hour < 6 ? 'evening' : 'morning';
-  }
-
-  const baseDate = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
-  let endMs: number;
-
-  if (slot === 'morning') {
-    // 09:00 AM CDMX report covers yesterday 21:00 -> today 09:00
-    if (hour >= 20) {
-      baseDate.setUTCDate(baseDate.getUTCDate() + 1);
-    }
-    endMs = cdmxWallTimeToUtcMs(
-      baseDate.getUTCFullYear(),
-      baseDate.getUTCMonth() + 1,
-      baseDate.getUTCDate(),
-      9
-    );
-  } else {
-    // 21:00 (9:00 PM) CDMX report covers today 09:00 -> today 21:00
-    if (hour < 9) {
-      baseDate.setUTCDate(baseDate.getUTCDate() - 1);
-    }
-    endMs = cdmxWallTimeToUtcMs(
-      baseDate.getUTCFullYear(),
-      baseDate.getUTCMonth() + 1,
-      baseDate.getUTCDate(),
-      21
-    );
-  }
-
-  const startMs = endMs - 12 * 60 * 60 * 1000;
-  const startIso = new Date(startMs).toISOString();
-  const endIso = new Date(endMs).toISOString();
-
   const formatDateTime = (ms: number) =>
     new Intl.DateTimeFormat('es-MX', {
       timeZone: CDMX_TIMEZONE,
@@ -171,9 +169,43 @@ function resolveDigestWindow(
       hour12: false,
     }).format(new Date(ms));
 
+  const parsedHours = hoursParam ? Number(hoursParam) : NaN;
+  if (Number.isFinite(parsedHours) && parsedHours >= 1 && parsedHours <= 168) {
+    const endMs = now.getTime();
+    const startMs = endMs - parsedHours * 60 * 60 * 1000;
+    return {
+      slot: 'custom',
+      slotLabel: `Prueba (últimas ${parsedHours}h)`,
+      windowLabel: `${formatDateTime(startMs)} – ${formatDateTime(endMs)} (CDMX)`,
+      startMs,
+      endMs,
+      startIso: new Date(startMs).toISOString(),
+      endIso: new Date(endMs).toISOString(),
+    };
+  }
+
+  const { year, month, day, hour } = getCdmxDateParts(now);
+  const endHour = parseSlotHour(slotParam, hour);
+  const slotConfig = SCHEDULE_SLOTS[endHour];
+
+  const baseDate = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  if (hour < endHour) {
+    baseDate.setUTCDate(baseDate.getUTCDate() - 1);
+  }
+
+  const endMs = cdmxWallTimeToUtcMs(
+    baseDate.getUTCFullYear(),
+    baseDate.getUTCMonth() + 1,
+    baseDate.getUTCDate(),
+    endHour
+  );
+  const startMs = endMs - slotConfig.spanHours * 60 * 60 * 1000;
+  const startIso = new Date(startMs).toISOString();
+  const endIso = new Date(endMs).toISOString();
+
   return {
-    slot,
-    slotLabel: slot === 'morning' ? 'Matutino (9:00 AM)' : 'Nocturno (9:00 PM)',
+    slot: String(endHour).padStart(2, '0'),
+    slotLabel: slotConfig.label,
     windowLabel: `${formatDateTime(startMs)} – ${formatDateTime(endMs)} (CDMX)`,
     startMs,
     endMs,
@@ -419,7 +451,7 @@ function buildDigestHtml(params: {
     </div>
 
     <div style="padding:16px 28px;background:#fafafa;border-top:1px solid #e4e4e7;font-size:11px;color:#71717a;text-align:center;">
-      Resumen automático programado (9:00 AM y 9:00 PM CDMX). Solo se envía cuando existe actividad nueva.
+      Resumen automático diurno (9 AM, 11 AM, 1 PM, 3 PM, 5 PM, 7 PM y 9 PM CDMX). Cero envíos nocturnos después de las 9 PM y solo se envía si hay actividad nueva.
     </div>
   </div>
 </body>
@@ -481,9 +513,10 @@ export default async function handler(req: any, res: any) {
     return;
   }
 
-  const authHeader = String(req.headers?.authorization || '');
+  const authHeader = String(req.headers?.authorization || '').trim();
   const expectedHeader = `Bearer ${cronSecret}`;
   if (!constantTimeEquals(authHeader, expectedHeader)) {
+    console.warn('[activity-digest] 401 unauthorized request');
     res.statusCode = 401;
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ error: 'No autorizado' }));
@@ -492,8 +525,20 @@ export default async function handler(req: any, res: any) {
 
   try {
     const { projectId, databaseId } = getFirebaseConfig();
-    const slotParam = typeof req.query?.slot === 'string' ? req.query.slot : undefined;
-    const windowInfo = resolveDigestWindow(slotParam, new Date());
+    let urlSearchParams: URLSearchParams | null = null;
+    try {
+      urlSearchParams = new URL(req.url || '/', 'https://localhost').searchParams;
+    } catch {
+      urlSearchParams = null;
+    }
+    const slotParam =
+      (typeof req.query?.slot === 'string' ? req.query.slot : undefined) ??
+      (urlSearchParams?.get('slot') || undefined);
+    const hoursParam =
+      (typeof req.query?.hours === 'string' ? req.query.hours : undefined) ??
+      (urlSearchParams?.get('hours') || undefined);
+
+    const windowInfo = resolveDigestWindow(slotParam, hoursParam, new Date());
 
     const [downloads, favorites] = await Promise.all([
       queryLogsInWindow(
@@ -514,8 +559,9 @@ export default async function handler(req: any, res: any) {
       ),
     ]);
 
-    // Anti-spam guard: never send an email when there is zero activity in this 12-hour window
+    // Anti-spam guard: never send an email when there is zero activity in this window
     if (downloads.length === 0 && favorites.length === 0) {
+      console.log('[activity-digest] Skipped (0 activity)', windowInfo.slot, windowInfo.windowLabel);
       res.statusCode = 200;
       res.setHeader('Content-Type', 'application/json');
       res.end(
@@ -537,6 +583,7 @@ export default async function handler(req: any, res: any) {
 
     const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
     if (!resendApiKey) {
+      console.error('[activity-digest] Missing RESEND_API_KEY');
       res.statusCode = 503;
       res.setHeader('Content-Type', 'application/json');
       res.end(
@@ -585,12 +632,14 @@ export default async function handler(req: any, res: any) {
 
     const emailPayload = await emailRes.json().catch(() => ({}));
     if (!emailRes.ok) {
+      console.error('[activity-digest] Resend error:', emailRes.status, emailPayload);
       res.statusCode = 502;
       res.setHeader('Content-Type', 'application/json');
       res.end(
         JSON.stringify({
           ok: false,
           sent: false,
+          recipientEmail,
           error: 'Error al enviar correo mediante Resend.',
           details: emailPayload,
         })
@@ -598,12 +647,14 @@ export default async function handler(req: any, res: any) {
       return;
     }
 
+    console.log('[activity-digest] Email sent:', (emailPayload as { id?: string }).id, recipientEmail);
     res.statusCode = 200;
     res.setHeader('Content-Type', 'application/json');
     res.end(
       JSON.stringify({
         ok: true,
         sent: true,
+        recipientEmail,
         emailId: (emailPayload as { id?: string }).id || null,
         counts: { downloads: downloads.length, favorites: favorites.length },
         window: {
@@ -615,6 +666,7 @@ export default async function handler(req: any, res: any) {
       })
     );
   } catch (err: any) {
+    console.error('[activity-digest] Unexpected error:', err);
     res.statusCode = 500;
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ error: err?.message || 'Error interno al generar reporte' }));
