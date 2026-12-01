@@ -83,7 +83,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           whatsapp: phone.trim(),
           instagram,
           bio: '',
-          detailedBio: `${name.trim()} - ${role === 'fotografo' ? 'Fotógrafo profesional' : 'Cliente'}. Apasionado de la estética visual de Lente Abierto MX.`,
+          detailedBio: `${name.trim()} - ${role === 'fotografo' ? 'Fotógrafo profesional' : 'Cliente'} en ${brandName || 'StudioPhoto'}.`,
         });
         onSuccess(newUser);
         onClose();
@@ -115,7 +115,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             )}
           </div>
           <h3 className="font-editorial text-2xl sm:text-3xl text-white font-medium">
-            {mode === 'login' ? `Acceso a ${brandName || 'Lente Abierto MX'}` : 'Crear Cuenta Profesional'}
+            {mode === 'login' ? `Acceso a ${brandName || 'StudioPhoto'}` : 'Crear Cuenta Profesional'}
           </h3>
           <p className="text-xs text-zinc-400 font-light mt-1">
             {mode === 'login'

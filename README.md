@@ -1,18 +1,18 @@
-# Lente Abierto MX · Plataforma Editorial de Galerías, Entrega Privada & Portafolio Fotográfico
+# StudioPhoto · Plataforma Multi-Fotógrafo de Portafolios, Galerías & Entrega Privada
 
-[![Vercel Deployment](https://img.shields.io/badge/Deploy-Vercel-black?style=for-the-badge&logo=vercel)](https://lenteabiertomx.vercel.app)
+[![Vercel Deployment](https://img.shields.io/badge/Deploy-Vercel-black?style=for-the-badge&logo=vercel)](https://studiophoto.vercel.app)
 [![React 19](https://img.shields.io/badge/React-19.0-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.x-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
 [![Firebase Firestore](https://img.shields.io/badge/Cloud_Firestore-Sync-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)](https://firebase.google.com/)
 [![Instagram](https://img.shields.io/badge/@lente.abierto.mx-E4405F?style=for-the-badge&logo=instagram&logoColor=white)](https://instagram.com/lente.abierto.mx)
 
-Plataforma web profesional de exhibición, entrega privada de colecciones, portafolio editorial descargable en PDF y gestión integral diseñada a la medida para **Lente Abierto MX** (`@lente.abierto.mx`), dirigida por el fotógrafo **Martín Castillo**.
+Plataforma editorial multi-fotógrafo en **[https://studiophoto.vercel.app](https://studiophoto.vercel.app)** diseñada originalmente para **Lente Abierto MX** (`@lente.abierto.mx`, dirigida por **Martín Castillo**) y escalada para alojar múltiples fotógrafos y estudios independientes bajo rutas limpias (`studiophoto.vercel.app/martin`, `studiophoto.vercel.app/rafael`, `studiophoto.vercel.app/lenteabiertomx`).
 
-Con una arquitectura moderna, limpia y 100% responsiva (móvil, tablet y escritorio), combina sincronización en tiempo real en la nube (**Firebase Cloud Firestore**), integración directa con **Google Drive**, enlaces compartibles por colección, navegación nativa Atrás/Adelante del navegador, centro de notificaciones en tiempo real sincronizado en la nube, generador de portafolio PDF con código QR, control de vigencia de descargas, marcas de agua dinámicas y un CMS completo personalizable sin tocar código.
+Con una arquitectura moderna, limpia y 100% responsiva (móvil, tablet y escritorio), cada fotógrafo dispone de su propio espacio aislado con sincronización en tiempo real en **Firebase Cloud Firestore**, credenciales propias de **Google Drive** (API Key o Apps Script), fechas de vigencia (`validFrom` / `validUntil`), enlaces compartibles por colección y fotografía, reportes diurnos automáticos por correo, portafolio PDF descargable con código QR, marcas de agua dinámicas y un CMS completo personalizable desde el navegador.
 
-🌐 **Sitio en Producción:** [https://lenteabiertomx.vercel.app](https://lenteabiertomx.vercel.app)  
-📸 **Instagram Oficial:** [@lente.abierto.mx](https://instagram.com/lente.abierto.mx)  
+🌐 **Plataforma en Producción:** [https://studiophoto.vercel.app](https://studiophoto.vercel.app)  
+📸 **Estudio Fundador:** [https://studiophoto.vercel.app/lenteabiertomx](https://studiophoto.vercel.app/lenteabiertomx) (`/` por defecto)  
 📞 **Contacto Directo:** +52 777 374 3420 · `casm830903@gmail.com`
 
 ---
@@ -60,16 +60,18 @@ Toda la plataforma opera sincronizada en tiempo real con **Firebase Cloud Firest
 
 | Colección Firestore | Función |
 | :--- | :--- |
-| `galleries` | Colecciones fotográficas, orden manual (`displayOrder`), metadatos, URLs de portada/fotos, configuración de marcas de agua, PINs, `viewsCount` y fecha de expiración (`expiresAt`). |
-| `siteConfig` (`main`) | Configuración global del CMS: logotipo, favicon, título SEO, textos del footer, biografía, principios, equipo técnico, publicaciones oficiales de Instagram, datos de contacto, paquetes de inversión, tema visual activo y estado sincronizado `adminNotifications` (`clearedBeforeMs` y `readIds`). |
-| `users` | Cuentas registradas de fotógrafos, colaboradores, editores, asistentes y clientes (nombre, correo, teléfono y credenciales sincronizadas entre dispositivos). |
-| `inquiries` | Bandeja de cotizaciones y mensajes enviados desde la sección de Contacto. |
-| `downloadLogs` | Auditoría en tiempo real de descargas individuales (con miniatura de la foto y acceso directo al visor) y archivos `.ZIP` realizadas por clientes. |
-| `favoriteLogs` | Registro en vivo de fotografías marcadas como favoritas ❤️ (con miniatura, correo y teléfono del cliente) para selección de álbum o retoque. |
+| `photographers` | Directorio maestro multi-fotógrafo: nombre, marca, ruta URL (`slug`), dominio propio opcional, fechas de vigencia (`validFrom`, `validUntil`), interruptor `active`, correo de reportes y credenciales de Google Drive (`driveApiKey` / `driveScriptUrl`). |
+| `galleries` | Colecciones fotográficas aisladas por `photographerId`, orden manual (`displayOrder`), metadatos, URLs de portada/fotos, marcas de agua, PINs, `viewsCount` y fecha de expiración (`expiresAt`). |
+| `siteConfig` (`main` o `<photographerId>`) | Configuración individual del CMS por estudio: logotipo, favicon, SEO, textos del footer, biografía, principios, equipo técnico, Instagram, contacto, costos, tema visual y estado de notificaciones `adminNotifications`. |
+| `users` | Cuentas registradas por estudio (`photographerId`): fotógrafo titular, colaboradores, editores, asistentes y clientes. |
+| `inquiries` | Bandeja de cotizaciones enviadas desde Contacto, filtradas por `photographerId`. |
+| `downloadLogs` | Auditoría en tiempo real de descargas individuales y `.ZIP` por estudio (`photographerId`). |
+| `favoriteLogs` | Registro en vivo de fotografías marcadas como favoritas ❤️ por estudio (`photographerId`). |
 
 ### Reglas de Seguridad (`firestore.rules`), Esquema (`firebase-blueprint.json`) y Anti-Spam
-- **Reportes Diurnos Anti-Spam (9 AM, 11 AM, 1 PM, 3 PM, 5 PM, 7 PM y 9 PM CDMX):** En lugar de saturar la bandeja con correos por cada clic ni molestar por la noche, `/api/activity-digest` envía un resumen **únicamente si existen nuevas descargas o favoritos**: a las **9:00 AM** consolida la actividad nocturna (**21:00–09:00**), y a las **11:00, 13:00, 15:00, 17:00, 19:00 y 21:00** reporta cada bloque de 2 horas durante el día. Sin actividad nueva, no se envía ningún correo.
-- **Listas Blancas Estrictas (`keys().hasOnly(...)`) en Todas las Colecciones:** `firestore.rules` bloquea campos no declarados, inyecciones de propiedades ocultas y documentos inflados en `galleries`, `siteConfig`, `inquiries`, `downloadLogs`, `favoriteLogs` y `users`.
+- **Arquitectura Multi-Fotógrafo sin Pérdida de Datos:** La raíz `/` y `/lenteabiertomx` conservan automáticamente todas las colecciones históricas y `siteConfig/main` de Lente Abierto MX. Cada nuevo fotógrafo dado de alta desde **Super Admin → Fotógrafos y Sitios** obtiene su propio sitio en `studiophoto.vercel.app/<slug>` completamente aislado y con vigencia programable.
+- **Reportes Diurnos Anti-Spam (9 AM, 11 AM, 1 PM, 3 PM, 5 PM, 7 PM y 9 PM CDMX):** `/api/activity-digest` agrupa la actividad por estudio activo y envía un resumen individual al correo de cada fotógrafo **únicamente si existen nuevas descargas o favoritos**: a las **9:00 AM** consolida la actividad nocturna (**21:00–09:00**), y a las **11:00, 13:00, 15:00, 17:00, 19:00 y 21:00** reporta cada bloque de 2 horas durante el día. Sin actividad nueva, no se envía ningún correo.
+- **Listas Blancas Estrictas (`keys().hasOnly(...)`) en Todas las Colecciones:** `firestore.rules` bloquea campos no declarados, inyecciones de propiedades ocultas y documentos inflados en `photographers`, `galleries`, `siteConfig`, `inquiries`, `downloadLogs`, `favoriteLogs` y `users`, además de proteger `photographers/lenteabiertomx` y `siteConfig/main` contra borrado accidental.
 - **Validación Estricta de Correo, Teléfono y Límites:** Validación por expresión regular de correo electrónico en servidor (`firestore.rules`) y cliente, validación obligatoria de teléfono numérico de **10 dígitos**, estado inicial forzado `status == 'nuevo'` en cotizaciones, campo trampa invisible anti-bots (*honeypot*) y enfriamiento anti-duplicados en formularios y registros de descarga.
 - **Protección de Integridad & Cuota:** Bloqueo total de borrado sobre `siteConfig/main`, límite acotado (`+1` por actualización) en el contador `viewsCount`, tope en arreglos de notificaciones (`<= 300` IDs) y proxy `/api/download` protegido contra URLs privadas o locales.
 - **Notificaciones de Guardado (`CloudSyncToast`):** Ventana emergente verde cuando los cambios o registros se sincronizan con éxito en Firestore y alerta roja detallada en caso de error de conexión o permisos.
@@ -170,6 +172,7 @@ lenteabiertomx/
 │   │   ├── InstagramFeed.tsx           # Carrusel oficial @lente.abierto.mx con enlace directo por publicación
 │   │   ├── Navbar.tsx                  # Barra de navegación unificada (Biografía, Galerías, Portal, Contacto)
 │   │   ├── PhotoLightbox.tsx           # Visor de alta definición con zoom, ordenamiento, EXIF y descarga
+│   │   ├── PhotographerManager.tsx     # Consola Super Admin para alta, vigencias, rutas y Drive keys por fotógrafo
 │   │   ├── PinModal.tsx                # Verificación de PIN, validación de 10 dígitos, WhatsApp y log de descargas
 │   │   ├── PortfolioExportModal.tsx    # Configurador modal para exportar el Portafolio PDF del estudio
 │   │   ├── UserProfilePage.tsx         # Perfil editable de usuario y colecciones asignadas
@@ -177,11 +180,12 @@ lenteabiertomx/
 │   ├── services/
 │   │   ├── cloudFeedback.ts            # Emisor global de alertas de éxito/error de sincronización
 │   │   ├── firebase.ts                 # Inicialización de Firebase App, Firestore y acceso Drive
-│   │   ├── firestoreSync.ts            # Suscripciones en vivo, escritura y utilidades Super Admin
-│   │   ├── googleDrive.ts              # Lector de carpetas Drive / Apps Script y extracción de fotos
+│   │   ├── firestoreSync.ts            # Suscripciones en vivo aisladas por fotógrafo y utilidades Super Admin
+│   │   ├── googleDrive.ts              # Lector Drive v3 API Key / Apps Script / OAuth y extracción de fotos
 │   │   ├── portfolioPdfGenerator.ts    # Generador editorial de portafolio PDF con jsPDF + QRCode
-│   │   ├── storage.ts                  # Estado predeterminado, cola offline, vigencia y logs antiduplicados
-│   │   ├── userService.ts              # Gestión de usuarios en BD, sesiones y validación administrativa
+│   │   ├── storage.ts                  # Estado predeterminado, caché aislada por estudio, vigencia y logs
+│   │   ├── tenantService.ts            # Enrutamiento studiophoto.vercel.app/<slug>, vigencia y aislamiento
+│   │   ├── userService.ts              # Gestión de usuarios en BD, sesiones por sitio y Super Admin
 │   │   └── zipDownloader.ts            # Generación cliente de archivos .ZIP con JSZip
 │   ├── utils/
 │   │   ├── imageCompressor.ts          # Compresión optimizada para portadas, logotipos y publicaciones

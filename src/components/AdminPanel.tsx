@@ -47,6 +47,7 @@ import {
 } from 'lucide-react';
 import { PortfolioExportModal } from './PortfolioExportModal';
 import { AdminNotificationBell } from './AdminNotificationBell';
+import { PhotographerManager } from './PhotographerManager';
 import {
   Gallery,
   Photo,
@@ -61,6 +62,7 @@ import {
   InstagramPost,
   DownloadLog,
   FavoriteLog,
+  PhotographerTenant,
 } from '../types';
 import { WatermarkCanvas } from './WatermarkCanvas';
 import {
@@ -100,6 +102,7 @@ import {
   getDatabaseStatsFromCloud,
   wipeAllDatabaseCollectionsFromCloud,
   factoryResetSiteInCloud,
+  savePhotographerToCloud,
   DatabaseCollectionStat,
 } from '../services/firestoreSync';
 import { resizeImageToDataUrl, compressDataUrlIfOversized } from '../utils/imageCompressor';
@@ -110,6 +113,8 @@ import {
   updateUserProfile,
   DEFAULT_PHOTOGRAPHER_PROFILE,
 } from '../services/userService';
+import { DEFAULT_TENANT_ID, getTenantPublicUrl } from '../services/tenantService';
+import { emitCloudStatus, formatFirestoreErrorReason } from '../services/cloudFeedback';
 import { THEME_PRESETS, DEFAULT_APPEARANCE } from '../utils/themePresets';
 import { ThemedCameraIcon } from './ThemedCameraIcon';
 import { googleSignIn, getAccessToken } from '../services/firebase';
@@ -123,6 +128,8 @@ interface AdminPanelProps {
   siteContent?: SiteContentConfig;
   onSaveSiteContent?: (content: SiteContentConfig) => Promise<void> | void;
   isSuperAdmin?: boolean;
+  activeTenant?: PhotographerTenant;
+  photographers?: PhotographerTenant[];
 }
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({
@@ -134,9 +141,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   siteContent,
   onSaveSiteContent,
   isSuperAdmin = false,
+  activeTenant,
+  photographers = [],
 }) => {
   const [activeTab, setActiveTab] = useState<
-    'galleries' | 'portalConfig' | 'categories' | 'driveSync' | 'newGallery' | 'inquiries' | 'downloads' | 'favorites' | 'siteCms' | 'users' | 'superAdmin'
+    | 'galleries'
+    | 'portalConfig'
+    | 'categories'
+    | 'driveSync'
+    | 'newGallery'
+    | 'inquiries'
+    | 'downloads'
+    | 'favorites'
+    | 'siteCms'
+    | 'users'
+    | 'photographers'
+    | 'superAdmin'
   >('galleries');
 
   const [cmsContent, setCmsContent] = useState<SiteContentConfig>(siteContent || getStoredSiteContent());
@@ -243,28 +263,38 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [instagramPostsList, setInstagramPostsList] = useState<InstagramPost[]>(getStoredInstagramPosts());
   const [igFeedback, setIgFeedback] = useState<string | null>(null);
 
+  const tenantId = activeTenant?.id || DEFAULT_TENANT_ID;
+  const studioName = cmsContent.general?.brandName || activeTenant?.brandName || 'StudioPhoto';
+  const studioOwner = cmsContent.biography?.photographerName || activeTenant?.name || studioName;
+  const studioHandle = (cmsContent.contact?.instagramHandle || activeTenant?.instagramHandle || '').trim();
+  const studioHandleAt = studioHandle ? (studioHandle.startsWith('@') ? studioHandle : `@${studioHandle}`) : '@estudio.foto';
+  const studioIgUrl = `https://instagram.com/${studioHandleAt.replace(/^@/, '')}`;
+
   useEffect(() => {
-    setUserList(getStoredUsers());
+    setUserList(getStoredUsers(tenantId));
     setDownloadLogs(getStoredDownloadLogs());
     setFavoriteLogs(getStoredFavoriteLogs());
+    setInquiries(getStoredInquiries());
+    setCategories(getStoredCategories());
+    setInstagramPostsList(siteContent?.instagramPosts?.length ? siteContent.instagramPosts : getStoredInstagramPosts());
 
     const unsubUsers = subscribeToUsers((cloudUsers) => {
-      if (cloudUsers && cloudUsers.length > 0) {
+      if (cloudUsers) {
         setUserList(cloudUsers);
       }
-    });
+    }, tenantId);
 
     const unsubDownloads = subscribeToDownloadLogs((cloudDownloads) => {
       setDownloadLogs(cloudDownloads);
-    });
+    }, tenantId);
 
     const unsubFavorites = subscribeToFavoriteLogs((cloudFavorites) => {
       setFavoriteLogs(cloudFavorites);
-    });
+    }, tenantId);
 
     const unsubInquiries = subscribeToInquiries((cloudInquiries) => {
       setInquiries(cloudInquiries);
-    });
+    }, tenantId);
 
     return () => {
       unsubUsers();
@@ -272,7 +302,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       unsubFavorites();
       unsubInquiries();
     };
-  }, []);
+  }, [tenantId]);
 
   useEffect(() => {
     if (siteContent) {
@@ -340,7 +370,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     driveFolderId: '',
     expiresAt: '',
     watermarkEnabled: true,
-    watermarkText: 'LENTE ABIERTO MX',
+    watermarkText: (siteContent?.general?.brandName || activeTenant?.brandName || 'MI ESTUDIO').toUpperCase(),
     watermarkSubtext: 'MUESTRA DE CLIENTE · COPIA NO AUTORIZADA',
     watermarkOpacity: 0.35,
     watermarkStyle: 'diagonal-pattern',
@@ -350,7 +380,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   });
 
   // Google Drive Sync state
-  const [driveFolderInput, setDriveFolderInput] = useState('root');
+  const [driveFolderInput, setDriveFolderInput] = useState(
+    !activeTenant || activeTenant.id === DEFAULT_TENANT_ID || activeTenant.driveScriptUrl ? 'root' : ''
+  );
+  const [tenantDriveApiKey, setTenantDriveApiKey] = useState(activeTenant?.driveApiKey || '');
+  const [tenantDriveScriptUrl, setTenantDriveScriptUrl] = useState(
+    activeTenant?.driveScriptUrl ||
+      (!activeTenant || activeTenant.id === DEFAULT_TENANT_ID ? APPS_SCRIPT_DRIVE_API_URL : '')
+  );
+  const [isSavingTenantDrive, setIsSavingTenantDrive] = useState(false);
   const [isSyncingDrive, setIsSyncingDrive] = useState(false);
   const [driveSyncSuccess, setDriveSyncSuccess] = useState<string | null>(null);
   const [driveSyncError, setDriveSyncError] = useState<string | null>(null);
@@ -359,11 +397,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [googleDriveFolders, setGoogleDriveFolders] = useState<DriveFolderItem[]>([]);
   const [isFetchingDirectFolders, setIsFetchingDirectFolders] = useState(false);
 
+  useEffect(() => {
+    setTenantDriveApiKey(activeTenant?.driveApiKey || '');
+    setTenantDriveScriptUrl(
+      activeTenant?.driveScriptUrl ||
+        (!activeTenant || activeTenant.id === DEFAULT_TENANT_ID ? APPS_SCRIPT_DRIVE_API_URL : '')
+    );
+  }, [activeTenant?.id, activeTenant?.driveApiKey, activeTenant?.driveScriptUrl]);
+
   // Load inquiries and categories
   useEffect(() => {
     setInquiries(getStoredInquiries());
     setCategories(getStoredCategories());
-  }, []);
+  }, [tenantId]);
 
   // Category management handlers
   const handleAddCategorySubmit = (e: React.FormEvent) => {
@@ -422,11 +468,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setGalleryActionFeedback(null);
 
     try {
-      let fetchedPhotos = await fetchPhotosFromScriptApi(cleanFolderId);
+      const currentBrand = cmsContent.general?.brandName || activeTenant?.brandName || 'Lente Abierto MX';
+      let fetchedPhotos = await fetchPhotosFromScriptApi(cleanFolderId, {
+        scriptUrl: tenantDriveScriptUrl || activeTenant?.driveScriptUrl,
+        apiKey: tenantDriveApiKey || activeTenant?.driveApiKey,
+        brandName: currentBrand,
+        allowDefaultScript: !activeTenant || activeTenant.id === DEFAULT_TENANT_ID,
+      });
       if (fetchedPhotos.length === 0) {
         const oauthToken = driveAccessToken || (await getAccessToken());
         if (oauthToken && cleanFolderId !== 'root') {
-          fetchedPhotos = await listPhotosInDriveFolder(oauthToken, cleanFolderId);
+          fetchedPhotos = await listPhotosInDriveFolder(oauthToken, cleanFolderId, currentBrand);
         }
       }
 
@@ -605,23 +657,55 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     const directUrl = getGalleryShareUrl(gallery);
     const exp = getGalleryExpirationStatus(gallery);
     const expNote = exp.hasExpiration ? `\n⏳ Disponible hasta: ${exp.formattedDate}` : '';
-    const text = `Hola ${gallery.clientName || 'Cliente'}, tu galería fotográfica "${gallery.title}" en Lente Abierto MX ya está lista.\n\n🔗 Enlace directo: ${directUrl}\n🔑 PIN de Apertura: ${gallery.accessPin || 'Acceso directo'}\n📥 PIN de Descarga: ${gallery.downloadPin || 'Libre'}${expNote}`;
+    const brandLabel = cmsContent.general?.brandName || activeTenant?.brandName || 'Lente Abierto MX';
+    const text = `Hola ${gallery.clientName || 'Cliente'}, tu galería fotográfica "${gallery.title}" en ${brandLabel} ya está lista.\n\n🔗 Enlace directo: ${directUrl}\n🔑 PIN de Apertura: ${gallery.accessPin || 'Acceso directo'}\n📥 PIN de Descarga: ${gallery.downloadPin || 'Libre'}${expNote}`;
     navigator.clipboard.writeText(text);
     setCopiedLinkForGallery(gallery.id);
     setTimeout(() => setCopiedLinkForGallery(null), 3500);
   };
 
-  // Sync from user's Google Apps Script API endpoint
+  const handleSaveTenantDriveConfig = async () => {
+    if (!activeTenant) return;
+    setIsSavingTenantDrive(true);
+    try {
+      await savePhotographerToCloud({
+        ...activeTenant,
+        driveApiKey: tenantDriveApiKey.trim(),
+        driveScriptUrl: tenantDriveScriptUrl.trim(),
+      });
+      emitCloudStatus({
+        type: 'success',
+        title: 'Integración Google Drive guardada',
+        message: 'La API Key / URL de Google Drive de este estudio se sincronizó en Firestore.',
+      });
+    } catch (err) {
+      emitCloudStatus({
+        type: 'error',
+        title: 'Error al guardar credenciales de Drive',
+        message: formatFirestoreErrorReason(err),
+      });
+    } finally {
+      setIsSavingTenantDrive(false);
+    }
+  };
+
+  // Sync from photographer's Google Apps Script or Google Drive API Key
   const handleFetchDriveFromScript = async () => {
     setIsSyncingDrive(true);
     setDriveSyncError(null);
     setDriveSyncSuccess(null);
 
     try {
-      const photos = await fetchPhotosFromScriptApi(driveFolderInput);
+      const currentBrand = cmsContent.general?.brandName || activeTenant?.brandName || 'Lente Abierto MX';
+      const photos = await fetchPhotosFromScriptApi(driveFolderInput, {
+        scriptUrl: tenantDriveScriptUrl || activeTenant?.driveScriptUrl,
+        apiKey: tenantDriveApiKey || activeTenant?.driveApiKey,
+        brandName: currentBrand,
+        allowDefaultScript: !activeTenant || activeTenant.id === DEFAULT_TENANT_ID,
+      });
       if (photos.length === 0) {
         setDriveSyncError(
-          'No se encontraron fotografías en esa carpeta de Google Drive. Asegúrate de que la carpeta contenga imágenes y los permisos sean accesibles.'
+          'No se encontraron fotografías en esa carpeta de Google Drive. Asegúrate de que la carpeta contenga imágenes y esté compartida como visible con enlace.'
         );
       } else {
         setPreviewedDrivePhotos(photos);
@@ -643,8 +727,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     const cleanFolder = extractFolderId(driveFolderInput);
     const cover = previewedDrivePhotos[0]?.url || '';
+    const brandWatermark = (cmsContent.general?.brandName || activeTenant?.brandName || 'LENTE ABIERTO MX').toUpperCase();
     const newGallery: Gallery = {
       id: `gal-drive-${Date.now()}`,
+      photographerId: tenantId,
       title: `Colección Google Drive: ${driveFolderInput === 'root' ? 'Principal' : driveFolderInput}`,
       slug: `drive-${Date.now()}`,
       category: categories[0] || 'Bodas',
@@ -660,7 +746,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       driveFolderId: cleanFolder,
       watermark: {
         enabled: true,
-        text: 'LENTE ABIERTO MX',
+        text: brandWatermark,
         subtext: 'PREVIA DIGITAL · PROTEGIDO',
         opacity: 0.35,
         style: 'diagonal-pattern',
@@ -766,8 +852,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     const title = googlePhotosAlbumTitle.trim() || 'Colección Google Fotos';
     const cover = googlePhotosParsedList[0]?.url || '';
+    const brandWatermark = (cmsContent.general?.brandName || activeTenant?.brandName || 'LENTE ABIERTO MX').toUpperCase();
     const newGallery: Gallery = {
       id: `gal-gphotos-${Date.now()}`,
+      photographerId: tenantId,
       title,
       slug: `gphotos-${Date.now()}`,
       category: googlePhotosCategory || categories[0] || 'Bodas',
@@ -782,7 +870,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       isPrivate: false,
       watermark: {
         enabled: true,
-        text: 'LENTE ABIERTO MX',
+        text: brandWatermark,
         subtext: 'PREVIA DIGITAL · PROTEGIDO',
         opacity: 0.35,
         style: 'diagonal-pattern',
@@ -884,6 +972,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       } else {
         const newGal: Gallery = {
           id: `gal-${Date.now()}`,
+          photographerId: tenantId,
           title: galleryForm.title,
           slug: galleryForm.title.toLowerCase().replace(/[^a-z0-9_-]/g, '-'),
           clientName: galleryForm.clientName,
@@ -959,11 +1048,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="flex items-center gap-1.5 text-amber-400 text-xs uppercase tracking-widest font-mono">
                 <Sparkles className="w-4 h-4" />
-                <span>Panel de Administración · Lente Abierto Core</span>
+                <span>Panel de Administración · {cmsContent.general?.brandName || activeTenant?.brandName || 'Studio Photo'}</span>
               </span>
               <span className="text-[10px] font-mono uppercase bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 px-2 py-0.5 rounded-full">
                 {isSuperAdmin ? 'Modo Super Administrador' : 'Sesión de Gestión Activa'}
               </span>
+              {activeTenant && (
+                <a
+                  href={getTenantPublicUrl(activeTenant)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[10px] font-mono bg-white/5 border border-white/10 text-zinc-300 hover:text-amber-300 px-2.5 py-0.5 rounded-full flex items-center gap-1"
+                >
+                  <Globe className="w-3 h-3 text-amber-400" />
+                  <span>studiophotomx.vercel.app/{activeTenant.slug}</span>
+                </a>
+              )}
             </div>
             <h1 className="font-editorial text-3xl sm:text-4xl text-white font-normal">
               Gestión de Galerías, Portal de Clientes & Google Drive
@@ -1068,7 +1168,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               driveFolderId: '',
               expiresAt: '',
               watermarkEnabled: true,
-              watermarkText: 'LENTE ABIERTO MX',
+              watermarkText: (cmsContent.general?.brandName || activeTenant?.brandName || 'LENTE ABIERTO MX').toUpperCase(),
               watermarkSubtext: 'MUESTRA DE CLIENTE · COPIA NO AUTORIZADA',
               watermarkOpacity: 0.35,
               watermarkStyle: 'diagonal-pattern',
@@ -1143,6 +1243,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
           <span>Usuarios & Seguridad ({userList.length})</span>
         </button>
+
+        {isSuperAdmin && (
+          <button
+            onClick={() => setActiveTab('photographers')}
+            className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-1.5 ${
+              activeTab === 'photographers'
+                ? 'bg-amber-500 text-black font-bold shadow-lg shadow-amber-500/20'
+                : 'text-amber-300 hover:text-white bg-amber-500/10 border border-amber-500/30'
+            }`}
+          >
+            <Globe className="w-3.5 h-3.5" />
+            <span>Fotógrafos y Sitios ({photographers.length || 1})</span>
+          </button>
+        )}
 
         {isSuperAdmin && (
           <button
@@ -1661,17 +1775,60 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   Sincronización Automática con Google Drive
                 </h3>
                 <p className="text-xs text-zinc-400 font-light mt-0.5">
-                  Convierte cualquier carpeta de tu unidad de Google Drive en una galería profesional de Lente Abierto MX.
+                  Convierte cualquier carpeta de tu unidad de Google Drive en una galería profesional de {studioName}.
                 </p>
               </div>
             </div>
 
-            {/* API Endpoint Notice */}
-            <div className="p-4 rounded-xl bg-black/40 border border-white/5 text-xs text-zinc-400 space-y-1 font-mono">
-              <span className="text-[10px] text-zinc-500 uppercase block tracking-wider font-sans">
-                API de Integración Google Drive Configurada:
-              </span>
-              <p className="text-amber-400 truncate text-[11px]">{APPS_SCRIPT_DRIVE_API_URL}</p>
+            {/* Per-Photographer Google Drive API Key / Apps Script Config */}
+            <div className="p-4 sm:p-5 rounded-2xl bg-black/40 border border-white/10 text-xs text-zinc-400 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <span className="text-[10px] text-amber-400 font-mono uppercase tracking-wider block">
+                    Credenciales Google Drive de este Estudio ({activeTenant?.brandName || 'Principal'})
+                  </span>
+                  <p className="text-[11px] text-zinc-400 mt-0.5">
+                    Usa tu propia <strong>Google Drive API Key</strong> (para carpetas compartidas con enlace) o tu URL de Google Apps Script.
+                  </p>
+                </div>
+                {activeTenant && (
+                  <button
+                    type="button"
+                    disabled={isSavingTenantDrive}
+                    onClick={handleSaveTenantDriveConfig}
+                    className="px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[11px] font-mono uppercase tracking-wider shrink-0 disabled:opacity-50"
+                  >
+                    {isSavingTenantDrive ? 'Guardando...' : 'Guardar Clave Drive'}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-zinc-500 mb-1">
+                    Google Drive API Key (v3)
+                  </label>
+                  <input
+                    type="text"
+                    value={tenantDriveApiKey}
+                    onChange={(e) => setTenantDriveApiKey(e.target.value)}
+                    placeholder="AIzaSy... (recomendado para nuevos fotógrafos)"
+                    className="w-full bg-[#181a1f] border border-zinc-800 focus:border-amber-500 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-zinc-500 mb-1">
+                    URL Google Apps Script Web App (opcional)
+                  </label>
+                  <input
+                    type="url"
+                    value={tenantDriveScriptUrl}
+                    onChange={(e) => setTenantDriveScriptUrl(e.target.value)}
+                    placeholder="https://script.google.com/macros/s/.../exec"
+                    className="w-full bg-[#181a1f] border border-zinc-800 focus:border-amber-500 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none"
+                  />
+                </div>
+              </div>
             </div>
 
             {/* Folder ID input & Fetch */}
@@ -2014,7 +2171,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     className="px-8 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-black font-semibold text-xs tracking-wider uppercase transition-all shadow-xl shadow-amber-500/25 flex items-center gap-2"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>Crear y Publicar Colección en Lente Abierto MX</span>
+                    <span>Crear y Publicar Colección en {studioName}</span>
                   </button>
                 </div>
               </div>
@@ -2068,7 +2225,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <div className="p-6 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-zinc-300 space-y-2 text-xs">
             <div className="flex items-center gap-2 text-amber-300 font-mono uppercase tracking-wider font-semibold">
               <HelpCircle className="w-4 h-4 text-amber-400" />
-              <span>¿Cómo se crean y configuran las colecciones en Lente Abierto MX?</span>
+              <span>¿Cómo se crean y configuran las colecciones en {studioName}?</span>
             </div>
             <p className="text-zinc-300 leading-relaxed font-light">
               Tienes 2 formas sencillas:
@@ -2996,7 +3153,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
                             <td className="py-2.5 px-2.5 sm:px-3 font-mono text-zinc-300 max-w-[180px]">
                               <a
-                                href={`mailto:${log.userEmail}?subject=Entrega de Fotografías Lente Abierto MX - ${encodeURIComponent(log.galleryTitle)}`}
+                                href={`mailto:${log.userEmail}?subject=${encodeURIComponent(`Entrega de Fotografías ${studioName} - ${log.galleryTitle}`)}`}
                                 className="hover:text-amber-400 flex items-center gap-1 transition-colors min-w-0"
                                 title={log.userEmail}
                               >
@@ -3110,7 +3267,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   const url = URL.createObjectURL(blob);
                   const a = document.createElement('a');
                   a.href = url;
-                  a.download = `LenteAbiertoMX_SeleccionFavoritos_${new Date().toISOString().split('T')[0]}.csv`;
+                  a.download = `${studioName.replace(/[^a-z0-9]+/gi, '_')}_SeleccionFavoritos_${new Date().toISOString().split('T')[0]}.csv`;
                   a.click();
                   URL.revokeObjectURL(url);
                 }}
@@ -3276,7 +3433,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           {firstLog.userPhone && (
                             <a
                               href={`https://wa.me/${firstLog.userPhone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
-                                `Hola ${firstLog.userName}, te saluda Martín Castillo de Lente Abierto MX. Ya tengo registrada tu selección de ${clientFavs.length} fotografías favoritas de tu sesión "${firstLog.galleryTitle}" para la preparación de tu álbum. ¿Te gustaría coordinar la entrega o retoque?`
+                                `Hola ${firstLog.userName}, te saluda ${studioOwner} de ${studioName}. Ya tengo registrada tu selección de ${clientFavs.length} fotografías favoritas de tu sesión "${firstLog.galleryTitle}" para la preparación de tu álbum. ¿Te gustaría coordinar la entrega o retoque?`
                               )}`}
                               target="_blank"
                               rel="noreferrer"
@@ -3553,7 +3710,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               }`}
             >
               <Instagram className="w-3.5 h-3.5 text-rose-400" />
-              <span>Instagram (@lente.abierto.mx)</span>
+              <span>Instagram ({studioHandle || 'Feed'})</span>
             </button>
           </div>
 
@@ -3592,7 +3749,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       </div>
                     )}
                     <span className="font-sans font-medium truncate">
-                      {cmsContent.general?.pageTitle || 'Lente Abierto MX | Fotografía de Autor'}
+                      {cmsContent.general?.pageTitle || `${studioName} | Portafolio Fotográfico`}
                     </span>
                     <span className="text-zinc-500 text-[10px] ml-1">✕</span>
                   </div>
@@ -3615,7 +3772,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             ...(cmsContent.general || {
                               pageTitle: '',
                               pageDescription: '',
-                              brandName: 'Lente Abierto MX',
+                              brandName: studioName,
                               brandTagline: 'Fotografía de Autor · México',
                               faviconUrl: '',
                               logoIconUrl: '',
@@ -3624,7 +3781,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           },
                         })
                       }
-                      placeholder="Ej. Lente Abierto MX | Fotografía de Autor & Bodas de Destino"
+                      placeholder={`Ej. ${studioName} | Fotografía de Autor & Bodas`}
                       className="w-full bg-[#181a1f] border border-zinc-800 rounded-xl px-4 py-2.5 text-xs text-zinc-200 focus:outline-none focus:border-amber-500 font-sans"
                     />
                     <p className="text-[11px] text-zinc-500 mt-1">
@@ -3646,7 +3803,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             ...(cmsContent.general || {
                               pageTitle: '',
                               pageDescription: '',
-                              brandName: 'Lente Abierto MX',
+                              brandName: studioName,
                               brandTagline: 'Fotografía de Autor · México',
                               faviconUrl: '',
                               logoIconUrl: '',
@@ -3655,7 +3812,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           },
                         })
                       }
-                      placeholder="Ej. Portafolio oficial y entrega de galerías privadas para bodas, retratos de autor y eventos exclusivos en México..."
+                      placeholder="Ej. Portafolio oficial y entrega de galerías privadas para bodas, retratos de autor y eventos exclusivos..."
                       className="w-full bg-[#181a1f] border border-zinc-800 rounded-xl px-4 py-2.5 text-xs text-zinc-200 focus:outline-none focus:border-amber-500 resize-none font-sans"
                     />
                     <p className="text-[11px] text-zinc-500 mt-1">
@@ -3686,7 +3843,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             ...(cmsContent.general || {
                               pageTitle: '',
                               pageDescription: '',
-                              brandName: 'Lente Abierto MX',
+                              brandName: studioName,
                               brandTagline: 'Fotografía de Autor · México',
                               faviconUrl: '',
                               logoIconUrl: '',
@@ -3695,7 +3852,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           },
                         })
                       }
-                      placeholder="LENTE ABIERTO MX"
+                      placeholder={studioName.toUpperCase()}
                       className="w-full bg-[#181a1f] border border-zinc-800 rounded-xl px-4 py-2.5 text-xs text-zinc-200 focus:outline-none focus:border-amber-500 tracking-wider font-editorial uppercase"
                     />
                   </div>
@@ -3714,7 +3871,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             ...(cmsContent.general || {
                               pageTitle: '',
                               pageDescription: '',
-                              brandName: 'Lente Abierto MX',
+                              brandName: studioName,
                               brandTagline: 'Fotografía de Autor · México',
                               faviconUrl: '',
                               logoIconUrl: '',
@@ -3776,7 +3933,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                       ...(prev.general || {
                                         pageTitle: '',
                                         pageDescription: '',
-                                        brandName: 'Lente Abierto MX',
+                                        brandName: studioName,
                                         brandTagline: 'Fotografía de Autor · México',
                                         faviconUrl: '',
                                         logoIconUrl: '',
@@ -3803,7 +3960,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 ...(cmsContent.general || {
                                   pageTitle: '',
                                   pageDescription: '',
-                                  brandName: 'Lente Abierto MX',
+                                  brandName: studioName,
                                   brandTagline: 'Fotografía de Autor · México',
                                   faviconUrl: '',
                                   logoIconUrl: '',
@@ -3834,7 +3991,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             ...(cmsContent.general || {
                               pageTitle: '',
                               pageDescription: '',
-                              brandName: 'Lente Abierto MX',
+                              brandName: studioName,
                               brandTagline: 'Fotografía de Autor · México',
                               faviconUrl: '',
                               logoIconUrl: '',
@@ -3893,7 +4050,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                       ...(prev.general || {
                                         pageTitle: '',
                                         pageDescription: '',
-                                        brandName: 'Lente Abierto MX',
+                                        brandName: studioName,
                                         brandTagline: 'Fotografía de Autor · México',
                                         faviconUrl: '',
                                         logoIconUrl: '',
@@ -3920,7 +4077,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 ...(cmsContent.general || {
                                   pageTitle: '',
                                   pageDescription: '',
-                                  brandName: 'Lente Abierto MX',
+                                  brandName: studioName,
                                   brandTagline: 'Fotografía de Autor · México',
                                   faviconUrl: '',
                                   logoIconUrl: '',
@@ -3951,7 +4108,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             ...(cmsContent.general || {
                               pageTitle: '',
                               pageDescription: '',
-                              brandName: 'Lente Abierto MX',
+                              brandName: studioName,
                               brandTagline: 'Fotografía de Autor · México',
                               faviconUrl: '',
                               logoIconUrl: '',
@@ -3977,7 +4134,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     rows={3}
                     value={
                       cmsContent.general?.footerDescription ??
-                      'Plataforma de portafolio y entrega privada de galerías fotográficas de alta fidelidad. Capturando la luz, arquitectura y autenticidad del México contemporáneo con respeto visual y técnica editorial.'
+                      'Plataforma de portafolio y entrega privada de galerías fotográficas de alta fidelidad.'
                     }
                     onChange={(e) =>
                       setCmsContent({
@@ -3986,7 +4143,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           ...(cmsContent.general || {
                             pageTitle: '',
                             pageDescription: '',
-                            brandName: 'Lente Abierto MX',
+                            brandName: studioName,
                             brandTagline: 'Fotografía de Autor · México',
                             faviconUrl: '',
                             logoIconUrl: '',
@@ -4017,7 +4174,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           ...(cmsContent.general || {
                             pageTitle: '',
                             pageDescription: '',
-                            brandName: 'Lente Abierto MX',
+                            brandName: studioName,
                             brandTagline: 'Fotografía de Autor · México',
                             faviconUrl: '',
                             logoIconUrl: '',
@@ -4212,7 +4369,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 className="font-editorial text-xl font-normal"
                                 style={{ color: currentApp.headingColor }}
                               >
-                                {cmsContent.general?.brandName || 'Lente Abierto MX'}
+                                {studioName}
                               </h5>
                               <p
                                 className="text-xs leading-relaxed"
@@ -4426,7 +4583,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
                 <div>
                   <label className="block text-xs uppercase font-mono tracking-wider text-zinc-400 mb-1.5">
-                    Párrafo Introductorio (Filosofía de Lente Abierto MX)
+                    Párrafo Introductorio (Filosofía de {studioName})
                   </label>
                   <textarea
                     rows={3}
@@ -4849,7 +5006,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         contact: { ...cmsContent.contact, instagramHandle: e.target.value },
                       })
                     }
-                    placeholder="@lente.abierto.mx"
+                    placeholder="@tu.estudio"
                     className="w-full bg-[#181a1f] border border-zinc-800 rounded-xl px-4 py-2.5 text-xs text-zinc-200 focus:outline-none focus:border-amber-500"
                   />
                 </div>
@@ -5202,11 +5359,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     <div className="flex items-center gap-2">
                       <Instagram className="w-5 h-5 text-rose-400" />
                       <h4 className="font-editorial text-xl text-white font-medium">
-                        Publicaciones Oficiales @lente.abierto.mx
+                        Publicaciones Oficiales {studioHandle || studioName}
                       </h4>
                     </div>
                     <p className="text-xs text-zinc-400 font-light mt-1">
-                      Gestiona las fotografías, textos y estadísticas que se muestran en el carrusel de Instagram de la web oficial.
+                      Gestiona las fotografías, textos y estadísticas que se muestran en el carrusel de Instagram de {studioName}.
                     </p>
                   </div>
 
@@ -5220,10 +5377,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             realPhotos.push({
                               id: `ig-sync-${p.id}`,
                               imageUrl: p.url,
-                              caption: `${p.title}. Toma documental de autor para la colección "${g.title}". Momentos únicos bajo luz natural. #LenteAbiertoMX @lente.abierto.mx`,
-                              likes: Math.floor(Math.random() * 400) + 380,
-                              comments: Math.floor(Math.random() * 30) + 20,
-                              postUrl: 'https://instagram.com/lente.abierto.mx',
+                              caption: `${p.title}. Toma documental para la colección "${g.title}" — ${studioName} ${studioHandleAt}`,
+                              likes: 120 + (realPhotos.length * 37) % 240,
+                              comments: 8 + (realPhotos.length * 5) % 18,
+                              postUrl: studioIgUrl,
                               date: 'Publicación reciente',
                             });
                             if (realPhotos.length >= 6) break;
@@ -5260,7 +5417,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     </button>
 
                     <a
-                      href="https://instagram.com/lente.abierto.mx"
+                      href={studioIgUrl}
                       target="_blank"
                       rel="noreferrer"
                       className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500/20 via-rose-500/20 to-purple-600/20 hover:from-amber-500/30 text-white text-xs border border-white/10 flex items-center gap-1.5"
@@ -5725,7 +5882,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           )}
 
                           <p className="text-[11px] text-zinc-400 font-light mt-1.5 line-clamp-2">
-                            {u.bio || 'Miembro de la plataforma Lente Abierto MX'}
+                            {u.bio || `Miembro de ${studioName}`}
                           </p>
                         </div>
                       </div>
@@ -6376,6 +6533,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* TAB 9.5: MASTER SUPER ADMIN PHOTOGRAPHERS & SITES */}
+      {activeTab === 'photographers' && isSuperAdmin && (
+        <PhotographerManager
+          photographers={photographers}
+          activeTenantId={activeTenant?.id}
+        />
       )}
 
       {/* TAB 10: HIDDEN SUPER ADMIN DATABASE MANAGEMENT */}

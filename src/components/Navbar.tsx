@@ -62,10 +62,10 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
           <div>
             <span className="font-editorial text-lg sm:text-2xl tracking-[0.15em] sm:tracking-[0.2em] font-medium text-white uppercase block leading-none">
-              {generalConfig?.brandName || 'Lente Abierto MX'}
+              {generalConfig?.brandName || 'StudioPhoto'}
             </span>
             <span className="text-[8px] sm:text-[9px] font-sans tracking-[0.18em] sm:tracking-[0.25em] text-zinc-400 uppercase mt-1 block truncate max-w-[140px] sm:max-w-none">
-              {generalConfig?.brandTagline || 'Fotografía de Autor · México'}
+              {generalConfig?.brandTagline || 'Portafolio Fotográfico'}
             </span>
           </div>
         </button>
@@ -169,11 +169,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }`}
                 title="Ver mi perfil"
               >
-                <img
-                  src={currentUser.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80'}
-                  alt={currentUser.name}
-                  className="w-7 h-7 rounded-full object-cover ring-1 ring-amber-400/40"
-                />
+                {currentUser.avatarUrl ? (
+                  <img
+                    src={currentUser.avatarUrl}
+                    alt={currentUser.name}
+                    className="w-7 h-7 rounded-full object-cover ring-1 ring-amber-400/40"
+                  />
+                ) : (
+                  <div className="w-7 h-7 rounded-full bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/40 flex items-center justify-center text-xs font-bold">
+                    {(currentUser.name.charAt(0) || 'U').toUpperCase()}
+                  </div>
+                )}
                 <div className="hidden sm:block text-left text-xs leading-tight">
                   <span className="block font-medium truncate max-w-[100px]">{currentUser.name}</span>
                   <span className="text-[9px] uppercase tracking-wider text-amber-400/80 font-mono">

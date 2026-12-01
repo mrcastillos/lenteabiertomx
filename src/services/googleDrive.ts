@@ -32,7 +32,8 @@ export async function listDriveFolders(accessToken: string): Promise<DriveFolder
  */
 export async function listPhotosInDriveFolder(
   accessToken: string,
-  folderId: string
+  folderId: string,
+  brandName: string = 'Lente Abierto MX'
 ): Promise<Photo[]> {
   const query = encodeURIComponent(`'${folderId}' in parents and mimeType contains 'image/' and trashed = false`);
   const fields = encodeURIComponent(
@@ -55,8 +56,6 @@ export async function listPhotosInDriveFolder(
   const files = data.files || [];
 
   return files.map((file: any, index: number) => {
-    // Generate high resolution direct viewable link using Drive content thumbnail or export
-    // Replacing =s220 with =s2000 in Google thumbnail link produces crystal-clear ultra-high resolution images!
     const baseThumb = file.thumbnailLink || '';
     const highResUrl = baseThumb ? baseThumb.replace(/=s\d+/, '=s2048') : `https://drive.google.com/uc?export=view&id=${file.id}`;
     const cleanThumb = baseThumb ? baseThumb.replace(/=s\d+/, '=s800') : highResUrl;
@@ -87,7 +86,7 @@ export async function listPhotosInDriveFolder(
       url: highResUrl,
       thumbnailUrl: cleanThumb,
       title: file.name ? file.name.replace(/\.[^/.]+$/, '') : `Fotografía #${index + 1}`,
-      caption: `Toma exclusiva Lente Abierto MX`,
+      caption: `Toma exclusiva ${brandName}`,
       width,
       height,
       aspectRatio,
@@ -101,43 +100,162 @@ export async function listPhotosInDriveFolder(
 export const APPS_SCRIPT_DRIVE_API_URL =
   'https://script.google.com/macros/s/AKfycbwRA3SZNrujhB_E1jlKUpTelN12JIgORt4lLZgSPVpqaGQxJ3b9d9m6PS0GFPfk6JH-Vw/exec';
 
+export interface DriveFetchOptions {
+  scriptUrl?: string;
+  apiKey?: string;
+  brandName?: string;
+  allowDefaultScript?: boolean;
+}
+
 /**
- * Fetch photos from Google Drive folder via the provided Apps Script Web App
+ * Fetch photos from a public/shared-by-link Google Drive folder using a Google Drive API Key (v3)
  */
-export async function fetchPhotosFromScriptApi(folderId: string = 'root'): Promise<Photo[]> {
+export async function fetchPhotosViaDriveApiKey(
+  folderId: string,
+  apiKey: string,
+  brandName: string = 'Lente Abierto MX'
+): Promise<Photo[]> {
   const cleanFolderId = extractFolderId(folderId);
-  const targetUrl = `${APPS_SCRIPT_DRIVE_API_URL}?folderId=${encodeURIComponent(cleanFolderId)}`;
-
-  const res = await fetch(targetUrl);
-  if (!res.ok) {
-    throw new Error(`Error al consultar la API de Google Drive (Código: ${res.status})`);
+  if (!cleanFolderId || cleanFolderId === 'root') {
+    throw new Error(
+      'Al usar API Key de Google Drive debes especificar el ID o enlace exacto de la carpeta compartida (no "root").'
+    );
+  }
+  const cleanKey = apiKey.trim();
+  if (!cleanKey) {
+    throw new Error('Falta la API Key de Google Drive configurada para este fotógrafo.');
   }
 
-  const items = await res.json();
-  if (!Array.isArray(items)) {
-    return [];
+  const query = encodeURIComponent(
+    `'${cleanFolderId}' in parents and mimeType contains 'image/' and trashed = false`
+  );
+  const fields = encodeURIComponent(
+    'nextPageToken,files(id,name,mimeType,thumbnailLink,imageMediaMetadata,createdTime)'
+  );
+
+  const allFiles: any[] = [];
+  let pageToken = '';
+  for (let page = 0; page < 10; page++) {
+    const tokenPart = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
+    const url = `https://www.googleapis.com/drive/v3/files?q=${query}&fields=${fields}&pageSize=100&orderBy=name&key=${encodeURIComponent(
+      cleanKey
+    )}${tokenPart}`;
+
+    const res = await fetch(url);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      const msg = err?.error?.message || `HTTP ${res.status}`;
+      throw new Error(
+        `Error con Google Drive API Key (${msg}). Verifica que la API Key tenga habilitada "Google Drive API" y la carpeta sea visible con enlace.`
+      );
+    }
+
+    const data = await res.json();
+    if (Array.isArray(data.files)) {
+      allFiles.push(...data.files);
+    }
+    if (!data.nextPageToken) break;
+    pageToken = data.nextPageToken;
   }
 
-  return items.map((item: any, index: number) => {
-    // Generate clean high-res URLs and thumbnails from lh3.googleusercontent.com link
-    const originalUrl = item.url || `https://lh3.googleusercontent.com/d/${item.id}`;
-    // Using Google CDN image parameters: =w2048 or =s2048 for full quality preview
-    const highResUrl = `${originalUrl}=s2048`;
-    const thumbnailUrl = `${originalUrl}=s800`;
+  return allFiles.map((file: any, index: number) => {
+    const directBase = `https://lh3.googleusercontent.com/d/${file.id}`;
+    const width = file.imageMediaMetadata?.width || 1920;
+    const height = file.imageMediaMetadata?.height || 1280;
+    const aspectRatio: 'square' | 'portrait' | 'landscape' =
+      height > width * 1.1 ? 'portrait' : width > height * 1.1 ? 'landscape' : 'square';
+
+    const exifData = file.imageMediaMetadata
+      ? {
+          camera: file.imageMediaMetadata.cameraModel || undefined,
+          lens: file.imageMediaMetadata.lens || undefined,
+          aperture: file.imageMediaMetadata.aperture ? `f/${file.imageMediaMetadata.aperture}` : undefined,
+          shutterSpeed: file.imageMediaMetadata.exposureTime
+            ? `${file.imageMediaMetadata.exposureTime}s`
+            : undefined,
+          iso: file.imageMediaMetadata.isoSpeed ? `ISO ${file.imageMediaMetadata.isoSpeed}` : undefined,
+        }
+      : undefined;
 
     return {
-      id: item.id || `script-img-${index}-${Date.now()}`,
-      url: highResUrl,
-      thumbnailUrl: thumbnailUrl,
-      title: item.name ? item.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' ') : `Fotografía #${index + 1}`,
-      caption: `Toma exclusiva Lente Abierto MX`,
-      width: 1920,
-      height: 1280,
-      aspectRatio: 'landscape',
-      driveFileId: item.id,
-      dateAdded: new Date().toISOString(),
+      id: file.id || `drive-key-img-${index}-${Date.now()}`,
+      url: `${directBase}=s2048`,
+      thumbnailUrl: `${directBase}=s800`,
+      title: file.name ? file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' ') : `Fotografía #${index + 1}`,
+      caption: `Toma exclusiva ${brandName}`,
+      width,
+      height,
+      aspectRatio,
+      exif: exifData,
+      driveFileId: file.id,
+      dateAdded: file.createdTime || new Date().toISOString(),
     };
   });
+}
+
+/**
+ * Fetch photos from Google Drive folder via per-photographer Apps Script Web App or Google Drive API Key
+ */
+export async function fetchPhotosFromScriptApi(
+  folderId: string = 'root',
+  options?: DriveFetchOptions
+): Promise<Photo[]> {
+  const cleanFolderId = extractFolderId(folderId);
+  const brandName = options?.brandName?.trim() || 'Lente Abierto MX';
+  const customScriptUrl = (options?.scriptUrl || '').trim();
+  const customApiKey = (options?.apiKey || '').trim();
+  const allowDefault = options?.allowDefaultScript !== false;
+
+  const effectiveScriptUrl = customScriptUrl || (allowDefault && !customApiKey ? APPS_SCRIPT_DRIVE_API_URL : '');
+
+  if (effectiveScriptUrl) {
+    try {
+      const separator = effectiveScriptUrl.includes('?') ? '&' : '?';
+      const targetUrl = `${effectiveScriptUrl}${separator}folderId=${encodeURIComponent(cleanFolderId)}`;
+
+      const res = await fetch(targetUrl);
+      if (!res.ok) {
+        throw new Error(`Error al consultar la API de Google Drive (Código: ${res.status})`);
+      }
+
+      const items = await res.json();
+      if (Array.isArray(items) && items.length > 0) {
+        return items.map((item: any, index: number) => {
+          const originalUrl = item.url || `https://lh3.googleusercontent.com/d/${item.id}`;
+          const highResUrl = `${originalUrl}=s2048`;
+          const thumbnailUrl = `${originalUrl}=s800`;
+
+          return {
+            id: item.id || `script-img-${index}-${Date.now()}`,
+            url: highResUrl,
+            thumbnailUrl,
+            title: item.name ? item.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' ') : `Fotografía #${index + 1}`,
+            caption: `Toma exclusiva ${brandName}`,
+            width: 1920,
+            height: 1280,
+            aspectRatio: 'landscape',
+            driveFileId: item.id,
+            dateAdded: new Date().toISOString(),
+          };
+        });
+      }
+      if (!customApiKey) {
+        return [];
+      }
+    } catch (scriptErr) {
+      if (!customApiKey) {
+        throw scriptErr;
+      }
+    }
+  }
+
+  if (customApiKey) {
+    return fetchPhotosViaDriveApiKey(cleanFolderId, customApiKey, brandName);
+  }
+
+  throw new Error(
+    'Este fotógrafo aún no tiene configurada una API Key de Google Drive ni URL de Apps Script. Configúrala en Google Drive o en Fotógrafos y Sitios.'
+  );
 }
 
 /**

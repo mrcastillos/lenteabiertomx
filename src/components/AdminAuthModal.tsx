@@ -6,6 +6,7 @@ import {
   setSuperAdminLoggedIn,
   setCurrentUser,
 } from '../services/userService';
+import { getActiveTenantId } from '../services/tenantService';
 
 interface AdminAuthModalProps {
   isOpen: boolean;
@@ -13,6 +14,7 @@ interface AdminAuthModalProps {
   onSuccess: (isSuperAdmin?: boolean) => void;
   logoUrl?: string;
   brandName?: string;
+  tenantId?: string;
 }
 
 export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
@@ -21,6 +23,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
   onSuccess,
   logoUrl,
   brandName,
+  tenantId,
 }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -36,11 +39,12 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
     setIsLoading(true);
 
     setTimeout(() => {
-      const authResult = authenticateUserForBackend(username, password);
+      const targetTenantId = tenantId || getActiveTenantId();
+      const authResult = authenticateUserForBackend(username, password, targetTenantId);
 
       if (authResult.success) {
         const superAdmin = Boolean(authResult.isSuperAdmin);
-        setAdminLoggedIn(true);
+        setAdminLoggedIn(true, targetTenantId);
         setSuperAdminLoggedIn(superAdmin);
         if (!superAdmin && authResult.user) {
           setCurrentUser(authResult.user);
@@ -163,7 +167,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
         </form>
 
         <div className="mt-6 pt-4 border-t border-white/5 text-center text-[11px] text-zinc-500">
-          <span>Seguridad criptográfica © {brandName || 'Lente Abierto MX'}</span>
+          <span>Seguridad criptográfica © {brandName || 'StudioPhoto'}</span>
         </div>
       </div>
     </div>

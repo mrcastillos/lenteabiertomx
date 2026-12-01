@@ -55,7 +55,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   onBack,
   favorites,
   onToggleFavorite,
-  brandName = 'Lente Abierto MX',
+  brandName = 'Estudio Fotográfico',
   brandLogoUrl,
   initialPhotoId,
   whatsappNumber,
@@ -832,7 +832,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           <div className="flex items-center gap-2">
             <Layers className="w-4 h-4 text-amber-500/60" />
             <span>
-              Mostrando {displayedPhotos.length} de {gallery.photos.length} tomas exclusivas de Lente Abierto MX
+              Mostrando {displayedPhotos.length} de {gallery.photos.length} tomas exclusivas de {brandName}
             </span>
           </div>
           <button
@@ -918,6 +918,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
         }}
         onSuccess={handleFavAuthSuccess}
         galleryTitle={gallery.title}
+        photographerLabel={brandName}
       />
     </div>
   );

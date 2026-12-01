@@ -44,6 +44,7 @@ export interface WatermarkConfig {
 
 export interface Gallery {
   id: string;
+  photographerId?: string;
   title: string;
   slug: string;
   clientName?: string;
@@ -77,6 +78,7 @@ export interface InstagramPost {
 
 export interface BookingInquiry {
   id: string;
+  photographerId?: string;
   clientName: string;
   email: string;
   phone: string;
@@ -91,6 +93,7 @@ export interface BookingInquiry {
 
 export interface UserProfile {
   id: string;
+  photographerId?: string;
   name: string;
   email: string;
   role: 'fotografo' | 'cliente' | 'admin' | 'colaborador' | 'asistente' | 'editor';
@@ -108,6 +111,29 @@ export interface UserProfile {
   website?: string;
   assignedGalleries?: string[]; // Gallery IDs accessible by this client
   createdAt: string;
+}
+
+export interface PhotographerTenant {
+  id: string;
+  slug: string; // Path segment on studiophotomx.vercel.app/<slug>
+  name: string;
+  brandName: string;
+  email: string;
+  reportEmail?: string;
+  phone?: string;
+  whatsapp?: string;
+  instagramHandle?: string;
+  location?: string;
+  active: boolean;
+  isDefault?: boolean;
+  validFrom?: string; // YYYY-MM-DD
+  validUntil?: string; // YYYY-MM-DD (empty = sin vencimiento)
+  customDomain?: string;
+  driveScriptUrl?: string;
+  driveApiKey?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt?: string;
 }
 
 export interface DriveFolderItem {
@@ -168,6 +194,8 @@ export interface AdminNotificationsState {
 }
 
 export interface SiteContentConfig {
+  id?: string;
+  photographerId?: string;
   galleriesInitialized?: boolean;
   appearance?: SiteAppearanceConfig;
   general?: {
@@ -229,6 +257,7 @@ export interface SiteContentConfig {
 
 export interface DownloadLog {
   id: string;
+  photographerId?: string;
   galleryId: string;
   galleryTitle: string;
   photoId?: string;
@@ -244,6 +273,7 @@ export interface DownloadLog {
 
 export interface FavoriteLog {
   id: string;
+  photographerId?: string;
   galleryId: string;
   galleryTitle: string;
   photoId: string;

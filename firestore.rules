@@ -31,16 +31,48 @@ service cloud.firestore {
         val.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$');
     }
 
+    // Helper: Validate Photographer tenant record
+    function isValidPhotographerData(data, photographerId) {
+      return data.keys().hasOnly([
+          'id', 'slug', 'name', 'brandName', 'email', 'reportEmail',
+          'phone', 'whatsapp', 'instagramHandle', 'location', 'active', 'isDefault',
+          'validFrom', 'validUntil', 'customDomain', 'driveScriptUrl', 'driveApiKey',
+          'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll(['id', 'slug', 'name', 'brandName', 'email', 'active']) &&
+        data.id == photographerId &&
+        data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 80 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 200 &&
+        isValidEmail(data.email) &&
+        data.active is bool &&
+        isOptionalString(data, 'reportEmail', 200) &&
+        isOptionalString(data, 'phone', 60) &&
+        isOptionalString(data, 'whatsapp', 60) &&
+        isOptionalString(data, 'instagramHandle', 120) &&
+        isOptionalString(data, 'location', 200) &&
+        (!('isDefault' in data) || data.isDefault == null || data.isDefault is bool) &&
+        isOptionalString(data, 'validFrom', 40) &&
+        isOptionalString(data, 'validUntil', 40) &&
+        isOptionalString(data, 'customDomain', 250) &&
+        isOptionalString(data, 'driveScriptUrl', 1000) &&
+        isOptionalString(data, 'driveApiKey', 300) &&
+        isOptionalString(data, 'notes', 2000) &&
+        isOptionalString(data, 'createdAt', 64) &&
+        isOptionalString(data, 'updatedAt', 64);
+    }
+
     // Helper: Validate Gallery payload structure, allowed keys, and boundaries
     function isValidGalleryData(data, galleryId) {
       return data.keys().hasOnly([
-          'id', 'title', 'slug', 'clientName', 'clientEmail', 'eventDate',
+          'id', 'photographerId', 'title', 'slug', 'clientName', 'clientEmail', 'eventDate',
           'location', 'category', 'coverPhotoUrl', 'description', 'accessPin',
           'downloadPin', 'watermark', 'photos', 'isPrivate', 'driveFolderId',
           'createdAt', 'updatedAt', 'viewsCount', 'expiresAt', 'displayOrder'
         ]) &&
         data.keys().hasAll(['id', 'title', 'category', 'coverPhotoUrl']) &&
         data.id == galleryId &&
+        isOptionalString(data, 'photographerId', 128) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
         data.category is string && data.category.size() >= 1 && data.category.size() <= 100 &&
         data.coverPhotoUrl is string && data.coverPhotoUrl.size() >= 1 && data.coverPhotoUrl.size() <= 900000 &&
@@ -75,14 +107,15 @@ service cloud.firestore {
         );
     }
 
-    // Helper: Validate SiteConfig payload structure and bounds
-    function isValidSiteConfig(data) {
+    // Helper: Validate SiteConfig payload structure and bounds (per tenant)
+    function isValidSiteConfig(data, configId) {
       return data.keys().hasOnly([
-          'id', 'galleriesInitialized', 'appearance', 'general', 'hero',
+          'id', 'photographerId', 'galleriesInitialized', 'appearance', 'general', 'hero',
           'announcement', 'biography', 'contact', 'instagramPosts',
           'adminNotifications', 'updatedAt'
         ]) &&
-        (!('id' in data) || data.id == 'main') &&
+        (!('id' in data) || data.id == configId) &&
+        isOptionalString(data, 'photographerId', 128) &&
         (!('galleriesInitialized' in data) || data.galleriesInitialized == null || data.galleriesInitialized is bool) &&
         (!('appearance' in data) || data.appearance == null || data.appearance is map) &&
         (!('general' in data) || data.general == null || data.general is map) &&
@@ -109,13 +142,14 @@ service cloud.firestore {
         lowerEmail != 'admi' &&
         !lowerEmail.matches('^admin@.*') &&
         data.keys().hasOnly([
-          'id', 'name', 'email', 'role', 'password', 'pin', 'avatarUrl',
+          'id', 'photographerId', 'name', 'email', 'role', 'password', 'pin', 'avatarUrl',
           'phone', 'whatsapp', 'instagram', 'location', 'bio', 'detailedBio',
           'specialties', 'equipmentList', 'website', 'assignedGalleries',
           'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasAll(['id', 'name', 'email', 'role']) &&
         data.id == userId &&
+        isOptionalString(data, 'photographerId', 128) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
         data.email is string && data.email.size() >= 1 && data.email.size() <= 200 &&
         data.role in ['fotografo', 'cliente', 'admin', 'colaborador', 'asistente', 'editor'] &&
@@ -141,6 +175,13 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Photographers Directory: Multi-tenant site registry, Drive keys, and validity dates
+    match /photographers/{photographerId} {
+      allow read: if true;
+      allow create, update: if isValidId(photographerId) && isValidPhotographerData(request.resource.data, photographerId);
+      allow delete: if isValidId(photographerId) && photographerId != 'lenteabiertomx';
+    }
+
     // Galleries: Public read; strictly typed writes & bounded +1 atomic viewsCount increments
     match /galleries/{galleryId} {
       allow read: if true;
@@ -161,11 +202,11 @@ service cloud.firestore {
       allow delete: if isValidId(galleryId);
     }
 
-    // Site Config (CMS): Single 'main' document, validated fields, protected against deletion
+    // Site Config (CMS): Per-photographer document ('main' for default, tenantId for others), protected against deletion of 'main'
     match /siteConfig/{configId} {
       allow read: if true;
-      allow create, update: if configId == 'main' && isValidSiteConfig(request.resource.data);
-      allow delete: if false;
+      allow create, update: if isValidId(configId) && isValidSiteConfig(request.resource.data, configId);
+      allow delete: if isValidId(configId) && configId != 'main';
     }
 
     // Client Inquiries / Cotizaciones: Strict anti-spam schema on create, immutable afterwards
@@ -173,11 +214,12 @@ service cloud.firestore {
       allow read: if true;
       allow create: if isValidId(inquiryId) &&
         request.resource.data.keys().hasOnly([
-          'id', 'clientName', 'email', 'phone', 'serviceType',
+          'id', 'photographerId', 'clientName', 'email', 'phone', 'serviceType',
           'eventDate', 'location', 'budgetRange', 'message', 'createdAt', 'status'
         ]) &&
         request.resource.data.keys().hasAll(['id', 'clientName', 'email', 'message', 'status', 'createdAt']) &&
         request.resource.data.id == inquiryId &&
+        isOptionalString(request.resource.data, 'photographerId', 128) &&
         request.resource.data.clientName is string &&
         request.resource.data.clientName.size() >= 1 &&
         request.resource.data.clientName.size() <= 200 &&
@@ -203,12 +245,13 @@ service cloud.firestore {
       allow read: if true;
       allow create: if isValidId(logId) &&
         request.resource.data.keys().hasOnly([
-          'id', 'galleryId', 'galleryTitle', 'photoId', 'photoTitle',
+          'id', 'photographerId', 'galleryId', 'galleryTitle', 'photoId', 'photoTitle',
           'photoUrl', 'photoThumbnailUrl', 'type', 'userName',
           'userEmail', 'userPhone', 'timestamp'
         ]) &&
         request.resource.data.keys().hasAll(['id', 'galleryId', 'type', 'userEmail', 'timestamp']) &&
         request.resource.data.id == logId &&
+        isOptionalString(request.resource.data, 'photographerId', 128) &&
         request.resource.data.galleryId is string &&
         request.resource.data.galleryId.size() >= 1 &&
         request.resource.data.galleryId.size() <= 128 &&
@@ -233,12 +276,13 @@ service cloud.firestore {
       allow read: if true;
       allow create: if isValidId(logId) &&
         request.resource.data.keys().hasOnly([
-          'id', 'galleryId', 'galleryTitle', 'photoId', 'photoTitle',
+          'id', 'photographerId', 'galleryId', 'galleryTitle', 'photoId', 'photoTitle',
           'photoUrl', 'photoThumbnailUrl', 'userName',
           'userEmail', 'userPhone', 'timestamp'
         ]) &&
         request.resource.data.keys().hasAll(['id', 'galleryId', 'photoId', 'userEmail', 'timestamp']) &&
         request.resource.data.id == logId &&
+        isOptionalString(request.resource.data, 'photographerId', 128) &&
         request.resource.data.galleryId is string &&
         request.resource.data.galleryId.size() >= 1 &&
         request.resource.data.galleryId.size() <= 128 &&

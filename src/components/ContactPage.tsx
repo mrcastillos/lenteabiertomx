@@ -6,10 +6,14 @@ import { ThemedCameraIcon } from './ThemedCameraIcon';
 
 interface ContactPageProps {
   contact?: SiteContentConfig['contact'];
+  brandName?: string;
+  photographerName?: string;
 }
 
 export const ContactPage: React.FC<ContactPageProps> = ({
   contact = DEFAULT_SITE_CONTENT.contact,
+  brandName = 'este estudio',
+  photographerName = '',
 }) => {
   const c = contact || DEFAULT_SITE_CONTENT.contact;
 
@@ -86,9 +90,12 @@ export const ContactPage: React.FC<ContactPageProps> = ({
     setSubmitted(true);
   };
 
-  const whatsappCleanNumber = (c.whatsapp || c.phone || '527773743420').replace(/[^0-9]/g, '');
+  const rawWhatsappDigits = (c.whatsapp || c.phone || '').replace(/[^0-9]/g, '');
+  const whatsappCleanNumber =
+    rawWhatsappDigits.length === 10 ? `52${rawWhatsappDigits}` : rawWhatsappDigits;
+  const addressee = photographerName || brandName;
   const whatsappMessage = encodeURIComponent(
-    `Hola Martín, me interesa consultar disponibilidad para una fecha con Lente Abierto MX. Mi nombre es ${form.name || ''}.`
+    `Hola${addressee ? ` ${addressee}` : ''}, me interesa consultar disponibilidad para una fecha con ${brandName}. Mi nombre es ${form.name || ''}.`
   );
 
   return (
@@ -115,41 +122,49 @@ export const ContactPage: React.FC<ContactPageProps> = ({
             </h3>
 
             <div className="space-y-4 text-xs font-sans">
-              <div className="flex items-start gap-3.5">
-                <div className="p-2.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                  <Phone className="w-4 h-4" />
+              {(whatsappCleanNumber || c.phone) && (
+                <div className="flex items-start gap-3.5">
+                  <div className="p-2.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                    <Phone className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="text-zinc-500 uppercase tracking-widest text-[10px] block">
+                      Teléfono & WhatsApp
+                    </span>
+                    {whatsappCleanNumber ? (
+                      <a
+                        href={`https://wa.me/${whatsappCleanNumber}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-zinc-200 hover:text-amber-400 font-medium text-sm transition-colors"
+                      >
+                        {c.phone || c.whatsapp}
+                      </a>
+                    ) : (
+                      <span className="text-zinc-200 font-medium text-sm">{c.phone}</span>
+                    )}
+                  </div>
                 </div>
-                <div>
-                  <span className="text-zinc-500 uppercase tracking-widest text-[10px] block">
-                    Teléfono & WhatsApp
-                  </span>
-                  <a
-                    href={`https://wa.me/${whatsappCleanNumber}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-zinc-200 hover:text-amber-400 font-medium text-sm transition-colors"
-                  >
-                    {c.phone}
-                  </a>
-                </div>
-              </div>
+              )}
 
-              <div className="flex items-start gap-3.5">
-                <div className="p-2.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                  <Mail className="w-4 h-4" />
+              {c.email && (
+                <div className="flex items-start gap-3.5">
+                  <div className="p-2.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                    <Mail className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="text-zinc-500 uppercase tracking-widest text-[10px] block">
+                      Correo Electrónico
+                    </span>
+                    <a
+                      href={`mailto:${c.email}`}
+                      className="text-zinc-200 hover:text-amber-400 font-medium text-sm transition-colors"
+                    >
+                      {c.email}
+                    </a>
+                  </div>
                 </div>
-                <div>
-                  <span className="text-zinc-500 uppercase tracking-widest text-[10px] block">
-                    Correo Electrónico
-                  </span>
-                  <a
-                    href={`mailto:${c.email}`}
-                    className="text-zinc-200 hover:text-amber-400 font-medium text-sm transition-colors"
-                  >
-                    {c.email}
-                  </a>
-                </div>
-              </div>
+              )}
 
               <div className="flex items-start gap-3.5">
                 <div className="p-2.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20">
@@ -160,7 +175,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                     Base de Operaciones & Estudio
                   </span>
                   <p className="text-zinc-200 font-medium text-sm">
-                    {c.locationTitle}
+                    {c.locationTitle || 'México'}
                   </p>
                   {c.locationDetails && (
                     <p className="text-zinc-400 text-[11px] mt-0.5">
@@ -177,15 +192,17 @@ export const ContactPage: React.FC<ContactPageProps> = ({
             </div>
 
             {/* Direct WhatsApp button */}
-            <a
-              href={`https://wa.me/${whatsappCleanNumber}?text=${whatsappMessage}`}
-              target="_blank"
-              rel="noreferrer"
-              className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-900/30"
-            >
-              <MessageCircle className="w-4 h-4" />
-              <span>Chatear por WhatsApp Ahora</span>
-            </a>
+            {whatsappCleanNumber && (
+              <a
+                href={`https://wa.me/${whatsappCleanNumber}?text=${whatsappMessage}`}
+                target="_blank"
+                rel="noreferrer"
+                className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-900/30"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>Chatear por WhatsApp Ahora</span>
+              </a>
+            )}
           </div>
 
           {/* Pricing Guidelines */}

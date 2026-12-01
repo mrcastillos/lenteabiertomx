@@ -10,17 +10,23 @@ interface ClientPortalPageProps {
   favorites: string[];
   logoUrl?: string;
   brandName?: string;
+  whatsappNumber?: string;
+  photographerName?: string;
 }
 
 export const ClientPortalPage: React.FC<ClientPortalPageProps> = ({
   galleries,
   onSelectGallery,
   logoUrl,
-  brandName,
+  brandName = 'este estudio',
+  whatsappNumber = '',
+  photographerName = '',
 }) => {
   const [pinInput, setPinInput] = useState('');
   const [error, setError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const rawWa = (whatsappNumber || '').replace(/[^0-9]/g, '');
+  const cleanWa = rawWa.length === 10 ? `52${rawWa}` : rawWa;
 
   const handleAccess = (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,7 +61,7 @@ export const ClientPortalPage: React.FC<ClientPortalPageProps> = ({
     } else {
       setError(true);
       setErrorMessage(
-        'Clave no encontrada o incorrecta. Recuerda que la clave te fue enviada de forma privada por Lente Abierto MX.'
+        `Clave no encontrada o incorrecta. Recuerda que la clave te fue enviada de forma privada por ${brandName}.`
       );
     }
   };
@@ -75,7 +81,7 @@ export const ClientPortalPage: React.FC<ClientPortalPageProps> = ({
           Portal Privado de Clientes
         </h1>
         <p className="text-xs sm:text-sm text-zinc-400 font-light leading-relaxed">
-          Ingresa la clave PIN privada o el código exclusivo asignado por <span className="text-zinc-200 font-medium">{brandName || 'Lente Abierto MX'}</span> para acceder a tu colección fotográfica.
+          Ingresa la clave PIN privada o el código exclusivo asignado por <span className="text-zinc-200 font-medium">{brandName}</span> para acceder a tu colección fotográfica.
         </p>
       </div>
 
@@ -122,18 +128,22 @@ export const ClientPortalPage: React.FC<ClientPortalPageProps> = ({
           </button>
         </form>
 
-        <div className="mt-6 pt-5 border-t border-white/5 text-center text-[11px] text-zinc-400 space-y-1.5">
-          <p>¿Extraviaste tu clave o aún no la recibes?</p>
-          <a
-            href="https://wa.me/527773743420?text=Hola%20Martín,%20solicito%20la%20clave%20de%20mi%20galería%20en%20Lente%20Abierto%20MX"
-            target="_blank"
-            rel="noreferrer"
-            className="text-amber-400 hover:text-amber-300 font-medium inline-flex items-center gap-1 transition-colors"
-          >
-            <MessageCircle className="w-3.5 h-3.5" />
-            <span>Solicitar clave a Martín Castillo por WhatsApp (+52 777 374 3420)</span>
-          </a>
-        </div>
+        {cleanWa && (
+          <div className="mt-6 pt-5 border-t border-white/5 text-center text-[11px] text-zinc-400 space-y-1.5">
+            <p>¿Extraviaste tu clave o aún no la recibes?</p>
+            <a
+              href={`https://wa.me/${cleanWa}?text=${encodeURIComponent(
+                `Hola${photographerName ? ` ${photographerName}` : ''}, solicito la clave de mi galería en ${brandName}`
+              )}`}
+              target="_blank"
+              rel="noreferrer"
+              className="text-amber-400 hover:text-amber-300 font-medium inline-flex items-center gap-1 transition-colors"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>Solicitar clave a {photographerName || brandName} por WhatsApp</span>
+            </a>
+          </div>
+        )}
       </div>
 
       {/* Security & Client Experience Features (No PINs exposed!) */}

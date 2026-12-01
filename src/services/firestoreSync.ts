@@ -18,9 +18,26 @@ import {
   BookingInquiry,
   UserProfile,
   AdminNotificationsState,
+  PhotographerTenant,
 } from '../types';
-import { INITIAL_GALLERIES, DEFAULT_SITE_CONTENT } from './storage';
-import { DEFAULT_PHOTOGRAPHER_PROFILE } from './userService';
+import {
+  INITIAL_GALLERIES,
+  DEFAULT_SITE_CONTENT,
+  createDefaultSiteContent,
+} from './storage';
+import {
+  DEFAULT_PHOTOGRAPHER_PROFILE,
+  buildOwnerUserForPhotographer,
+} from './userService';
+import {
+  DEFAULT_TENANT_ID,
+  DEFAULT_PRIMARY_PHOTOGRAPHER,
+  belongsToTenant,
+  getActiveTenantId,
+  getScopedStorageKey,
+  getSiteConfigDocId,
+  saveStoredPhotographers,
+} from './tenantService';
 
 export enum OperationType {
   CREATE = 'create',
@@ -48,7 +65,11 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+) {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -82,12 +103,268 @@ export function sanitizePayload<T>(obj: T): any {
 }
 
 // ----------------------------------------------------------------------
-// GALLERIES CLOUD SYNC
+// MULTI-PHOTOGRAPHER TENANTS CLOUD SYNC
+// ----------------------------------------------------------------------
+
+export function subscribeToPhotographers(
+  onUpdate: (photographers: PhotographerTenant[]) => void,
+  onError?: (err: any) => void
+) {
+  if (!db) {
+    console.warn('Firestore not initialized, skipping photographers subscription');
+    return () => {};
+  }
+
+  const collRef = collection(db, 'photographers');
+  return onSnapshot(
+    collRef,
+    async (snapshot) => {
+      try {
+        if (snapshot.empty) {
+          if (snapshot.metadata.fromCache) return;
+
+          const seed = sanitizePayload(DEFAULT_PRIMARY_PHOTOGRAPHER);
+          await setDoc(doc(db, 'photographers', DEFAULT_PRIMARY_PHOTOGRAPHER.id), seed, {
+            merge: true,
+          }).catch(() => {});
+          saveStoredPhotographers([DEFAULT_PRIMARY_PHOTOGRAPHER]);
+          onUpdate([DEFAULT_PRIMARY_PHOTOGRAPHER]);
+          return;
+        }
+
+        const list: PhotographerTenant[] = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as PhotographerTenant;
+          if (data?.id && data?.slug) {
+            list.push(data);
+          }
+        });
+
+        // Guarantee primary default tenant is always present so root `/` never breaks
+        const hasDefault = list.some(
+          (p) => p.id === DEFAULT_TENANT_ID || p.isDefault
+        );
+        if (!hasDefault) {
+          list.unshift(DEFAULT_PRIMARY_PHOTOGRAPHER);
+          setDoc(
+            doc(db, 'photographers', DEFAULT_PRIMARY_PHOTOGRAPHER.id),
+            sanitizePayload(DEFAULT_PRIMARY_PHOTOGRAPHER),
+            { merge: true }
+          ).catch(() => {});
+        }
+
+        list.sort((a, b) => {
+          if (Boolean(a.isDefault) !== Boolean(b.isDefault)) {
+            return a.isDefault ? -1 : 1;
+          }
+          return (a.name || '').localeCompare(b.name || '', 'es');
+        });
+
+        saveStoredPhotographers(list);
+        onUpdate(list);
+      } catch (err) {
+        console.warn('Error processing photographers snapshot:', err);
+        if (onError) onError(err);
+      }
+    },
+    (error) => {
+      console.warn('Photographers cloud sync error:', error);
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function savePhotographerToCloud(
+  photographer: PhotographerTenant
+): Promise<void> {
+  if (!db) return;
+  const path = `photographers/${photographer.id}`;
+  try {
+    const payload = sanitizePayload({
+      ...photographer,
+      updatedAt: new Date().toISOString(),
+    });
+    await setDoc(doc(db, 'photographers', photographer.id), payload, {
+      merge: true,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deletePhotographerFromCloud(
+  photographerId: string
+): Promise<void> {
+  if (!db) return;
+  if (photographerId === DEFAULT_TENANT_ID) {
+    throw new Error(
+      'No se puede eliminar el portafolio principal (Lente Abierto MX).'
+    );
+  }
+  const path = `photographers/${photographerId}`;
+  try {
+    await deleteDoc(doc(db, 'photographers', photographerId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function getSiteConfigFromCloud(
+  tenantId: string = getActiveTenantId()
+): Promise<SiteContentConfig | null> {
+  if (!db) return null;
+  try {
+    const docId = getSiteConfigDocId(tenantId);
+    const snap = await getDoc(doc(db, 'siteConfig', docId));
+    if (!snap.exists()) return null;
+    return snap.data() as SiteContentConfig;
+  } catch (err) {
+    console.warn('Error reading siteConfig from cloud:', err);
+    return null;
+  }
+}
+
+export async function initializeTenantResourcesInCloud(
+  photographer: PhotographerTenant,
+  ownerPassword?: string
+): Promise<void> {
+  if (!db) return;
+  const configDocId = getSiteConfigDocId(photographer.id);
+  const configRef = doc(db, 'siteConfig', configDocId);
+
+  const existingConfig = await getDoc(configRef).catch(() => null);
+  if (!existingConfig?.exists()) {
+    const starterContent = createDefaultSiteContent({
+      brandName: photographer.brandName,
+      photographerName: photographer.name,
+      email: photographer.email,
+      phone: photographer.phone,
+      whatsapp: photographer.whatsapp,
+      instagramHandle: photographer.instagramHandle,
+      locationTitle: photographer.location,
+    });
+    await setDoc(
+      configRef,
+      sanitizePayload({
+        ...starterContent,
+        id: configDocId,
+        photographerId: photographer.id,
+        galleriesInitialized: true,
+        updatedAt: new Date().toISOString(),
+      }),
+      { merge: true }
+    );
+  }
+
+  if (ownerPassword && ownerPassword.trim()) {
+    const ownerUser = buildOwnerUserForPhotographer(
+      photographer,
+      ownerPassword.trim()
+    );
+    await saveUserToCloud(ownerUser, photographer.id);
+  }
+}
+
+export async function savePhotographerWithResources(
+  photographer: PhotographerTenant,
+  options?: {
+    ownerPassword?: string;
+    faviconUrl?: string;
+    logoIconUrl?: string;
+    portraitUrl?: string;
+  }
+): Promise<void> {
+  await savePhotographerToCloud(photographer);
+  if (!db) return;
+
+  const configDocId = getSiteConfigDocId(photographer.id);
+  const configRef = doc(db, 'siteConfig', configDocId);
+  const existingSnap = await getDoc(configRef).catch(() => null);
+
+  const baseDefaults =
+    photographer.id === DEFAULT_TENANT_ID
+      ? DEFAULT_SITE_CONTENT
+      : createDefaultSiteContent({
+          brandName: photographer.brandName,
+          photographerName: photographer.name,
+          email: photographer.email,
+          phone: photographer.phone,
+          whatsapp: photographer.whatsapp,
+          instagramHandle: photographer.instagramHandle,
+          locationTitle: photographer.location,
+          faviconUrl: options?.faviconUrl,
+          logoIconUrl: options?.logoIconUrl,
+          portraitUrl: options?.portraitUrl,
+        });
+
+  const existingData = existingSnap?.exists()
+    ? (existingSnap.data() as Partial<SiteContentConfig>)
+    : null;
+
+  const mergedGeneral = {
+    ...baseDefaults.general!,
+    ...(existingData?.general || {}),
+    brandName: photographer.brandName,
+    ...(options?.faviconUrl !== undefined ? { faviconUrl: options.faviconUrl } : {}),
+    ...(options?.logoIconUrl !== undefined ? { logoIconUrl: options.logoIconUrl } : {}),
+  };
+
+  const mergedBiography = {
+    ...baseDefaults.biography,
+    ...(existingData?.biography || {}),
+    photographerName: photographer.name,
+    ...(options?.portraitUrl !== undefined ? { portraitUrl: options.portraitUrl } : {}),
+  };
+
+  const mergedContact = {
+    ...baseDefaults.contact,
+    ...(existingData?.contact || {}),
+    email: photographer.email,
+    phone: photographer.phone || existingData?.contact?.phone || '',
+    whatsapp: photographer.whatsapp || '',
+    instagramHandle:
+      photographer.instagramHandle !== undefined
+        ? photographer.instagramHandle
+        : existingData?.contact?.instagramHandle || '',
+    locationTitle:
+      photographer.location !== undefined && photographer.location !== ''
+        ? photographer.location
+        : existingData?.contact?.locationTitle || baseDefaults.contact.locationTitle,
+  };
+
+  const nextConfig = sanitizePayload({
+    ...(existingData || baseDefaults),
+    id: configDocId,
+    photographerId: photographer.id,
+    galleriesInitialized: true,
+    general: mergedGeneral,
+    biography: mergedBiography,
+    contact: mergedContact,
+    updatedAt: new Date().toISOString(),
+  });
+
+  await setDoc(configRef, nextConfig, { merge: true });
+
+  if (options?.ownerPassword && options.ownerPassword.trim()) {
+    const ownerUser = buildOwnerUserForPhotographer(
+      photographer,
+      options.ownerPassword.trim()
+    );
+    if (options.portraitUrl) {
+      ownerUser.avatarUrl = options.portraitUrl;
+    }
+    await saveUserToCloud(ownerUser, photographer.id);
+  }
+}
+
+// ----------------------------------------------------------------------
+// GALLERIES CLOUD SYNC (TENANT SCOPED)
 // ----------------------------------------------------------------------
 
 export function subscribeToGalleries(
   onUpdate: (galleries: Gallery[]) => void,
-  onError?: (err: any) => void
+  onError?: (err: any) => void,
+  tenantId: string = getActiveTenantId()
 ) {
   if (!db) {
     console.warn('Firestore not initialized, skipping live galleries subscription');
@@ -100,13 +377,21 @@ export function subscribeToGalleries(
     async (snapshot) => {
       try {
         if (snapshot.empty) {
-          // Never auto-seed from a stale/empty offline cache snapshot
           if (snapshot.metadata.fromCache) {
             return;
           }
 
-          // Check whether the site or galleries were already initialized so existing setups
-          // never silently re-seed demo galleries when empty or during transient states.
+          if (tenantId !== DEFAULT_TENANT_ID) {
+            try {
+              localStorage.setItem(
+                getScopedStorageKey('lente_abierto_galleries_v2', tenantId),
+                JSON.stringify([])
+              );
+            } catch {}
+            onUpdate([]);
+            return;
+          }
+
           const siteSnap = await getDoc(doc(db, 'siteConfig', 'main')).catch(() => null);
           const alreadyInitialized = Boolean(
             siteSnap?.exists() &&
@@ -115,13 +400,20 @@ export function subscribeToGalleries(
 
           if (alreadyInitialized) {
             try {
-              localStorage.setItem('lente_abierto_galleries_v2', JSON.stringify([]));
+              localStorage.setItem(
+                getScopedStorageKey('lente_abierto_galleries_v2', tenantId),
+                JSON.stringify([])
+              );
             } catch {}
             onUpdate([]);
             return;
           }
 
-          for (const g of INITIAL_GALLERIES) {
+          const seeded = INITIAL_GALLERIES.map((g) => ({
+            ...g,
+            photographerId: DEFAULT_TENANT_ID,
+          }));
+          for (const g of seeded) {
             await setDoc(doc(db, 'galleries', g.id), sanitizePayload(g));
           }
           await setDoc(
@@ -129,16 +421,18 @@ export function subscribeToGalleries(
             { galleriesInitialized: true },
             { merge: true }
           ).catch(() => {});
-          onUpdate(INITIAL_GALLERIES);
+          onUpdate(seeded);
           return;
         }
 
         const galleries: Gallery[] = [];
         snapshot.forEach((docSnap) => {
-          galleries.push(docSnap.data() as Gallery);
+          const g = docSnap.data() as Gallery;
+          if (belongsToTenant(g?.photographerId, tenantId)) {
+            galleries.push(g);
+          }
         });
 
-        // Sort by manual displayOrder ascending, then by creation date descending
         galleries.sort((a, b) => {
           const orderA =
             typeof a.displayOrder === 'number' ? a.displayOrder : Number.MAX_SAFE_INTEGER;
@@ -148,9 +442,11 @@ export function subscribeToGalleries(
           return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
         });
 
-        // Cache locally for offline availability
         try {
-          localStorage.setItem('lente_abierto_galleries_v2', JSON.stringify(galleries));
+          localStorage.setItem(
+            getScopedStorageKey('lente_abierto_galleries_v2', tenantId),
+            JSON.stringify(galleries)
+          );
         } catch {}
 
         onUpdate(galleries);
@@ -168,12 +464,16 @@ export function subscribeToGalleries(
   return unsubscribe;
 }
 
-export async function saveGalleryToCloud(gallery: Gallery): Promise<void> {
+export async function saveGalleryToCloud(
+  gallery: Gallery,
+  tenantId: string = getActiveTenantId()
+): Promise<void> {
   if (!db) return;
   const path = `galleries/${gallery.id}`;
   try {
     const payload = sanitizePayload({
       ...gallery,
+      photographerId: gallery.photographerId || tenantId,
       updatedAt: new Date().toISOString(),
     });
     await setDoc(doc(db, 'galleries', gallery.id), payload);
@@ -182,15 +482,18 @@ export async function saveGalleryToCloud(gallery: Gallery): Promise<void> {
   }
 }
 
-export async function deleteGalleryFromCloud(galleryId: string): Promise<void> {
+export async function deleteGalleryFromCloud(
+  galleryId: string,
+  tenantId: string = getActiveTenantId()
+): Promise<void> {
   if (!db) return;
   const path = `galleries/${galleryId}`;
   try {
     await deleteDoc(doc(db, 'galleries', galleryId));
-    // Ensure galleriesInitialized stays true so deleting the last gallery won't auto-reseed demos
+    const configId = getSiteConfigDocId(tenantId);
     await setDoc(
-      doc(db, 'siteConfig', 'main'),
-      { galleriesInitialized: true },
+      doc(db, 'siteConfig', configId),
+      { id: configId, photographerId: tenantId, galleriesInitialized: true },
       { merge: true }
     ).catch(() => {});
   } catch (err) {
@@ -210,15 +513,29 @@ export async function incrementGalleryViewsInCloud(galleryId: string): Promise<v
 }
 
 // ----------------------------------------------------------------------
-// SITE CONFIG (CMS) CLOUD SYNC
+// SITE CONFIG (CMS) CLOUD SYNC (TENANT SCOPED)
 // ----------------------------------------------------------------------
 
 export function subscribeToSiteContent(
-  onUpdate: (content: SiteContentConfig) => void
+  onUpdate: (content: SiteContentConfig) => void,
+  tenantId: string = getActiveTenantId(),
+  fallbackPhotographer?: PhotographerTenant | null
 ) {
   if (!db) return () => {};
 
-  const docRef = doc(db, 'siteConfig', 'main');
+  const docId = getSiteConfigDocId(tenantId);
+  const docRef = doc(db, 'siteConfig', docId);
+  const baseDefaults =
+    tenantId === DEFAULT_TENANT_ID
+      ? DEFAULT_SITE_CONTENT
+      : createDefaultSiteContent({
+          brandName: fallbackPhotographer?.brandName,
+          photographerName: fallbackPhotographer?.name,
+          email: fallbackPhotographer?.email,
+          phone: fallbackPhotographer?.phone,
+          whatsapp: fallbackPhotographer?.whatsapp,
+        });
+
   return onSnapshot(
     docRef,
     async (docSnap) => {
@@ -228,54 +545,60 @@ export function subscribeToSiteContent(
         }
         try {
           const initial = sanitizePayload({
-            ...DEFAULT_SITE_CONTENT,
-            id: 'main',
+            ...baseDefaults,
+            id: docId,
+            photographerId: tenantId,
             galleriesInitialized: true,
           });
           await setDoc(docRef, initial, { merge: true });
         } catch (e) {
           console.warn('Error auto-seeding siteConfig:', e);
         }
-        onUpdate(DEFAULT_SITE_CONTENT);
+        onUpdate(baseDefaults);
         return;
       }
+
       const rawData = docSnap.data() as SiteContentConfig;
       const data: SiteContentConfig = {
-        ...DEFAULT_SITE_CONTENT,
+        ...baseDefaults,
         ...rawData,
-        appearance: { ...DEFAULT_SITE_CONTENT.appearance!, ...(rawData.appearance || {}) },
-        general: { ...DEFAULT_SITE_CONTENT.general!, ...(rawData.general || {}) },
-        hero: { ...DEFAULT_SITE_CONTENT.hero, ...(rawData.hero || {}) },
-        announcement: { ...DEFAULT_SITE_CONTENT.announcement, ...(rawData.announcement || {}) },
+        appearance: { ...baseDefaults.appearance!, ...(rawData.appearance || {}) },
+        general: { ...baseDefaults.general!, ...(rawData.general || {}) },
+        hero: { ...baseDefaults.hero, ...(rawData.hero || {}) },
+        announcement: { ...baseDefaults.announcement, ...(rawData.announcement || {}) },
         biography: {
-          ...DEFAULT_SITE_CONTENT.biography,
+          ...baseDefaults.biography,
           ...(rawData.biography || {}),
           principles: Array.isArray(rawData.biography?.principles)
             ? rawData.biography.principles
-            : DEFAULT_SITE_CONTENT.biography.principles,
+            : baseDefaults.biography.principles,
           gear: Array.isArray(rawData.biography?.gear)
             ? rawData.biography.gear
-            : DEFAULT_SITE_CONTENT.biography.gear,
+            : baseDefaults.biography.gear,
         },
         contact: {
-          ...DEFAULT_SITE_CONTENT.contact,
+          ...baseDefaults.contact,
           ...(rawData.contact || {}),
           pricingPackages: Array.isArray(rawData.contact?.pricingPackages)
             ? rawData.contact.pricingPackages
-            : DEFAULT_SITE_CONTENT.contact.pricingPackages,
+            : baseDefaults.contact.pricingPackages,
         },
         adminNotifications: rawData.adminNotifications
           ? {
               clearedBeforeMs: Number(rawData.adminNotifications.clearedBeforeMs) || 0,
               readIds: Array.isArray(rawData.adminNotifications.readIds)
-                ? rawData.adminNotifications.readIds.filter((id): id is string => typeof id === 'string')
+                ? rawData.adminNotifications.readIds.filter(
+                    (id): id is string => typeof id === 'string'
+                  )
                 : [],
             }
           : undefined,
       };
-      // Sync local cache so other tabs/reloads on this device stay in sync
       try {
-        localStorage.setItem('lente_abierto_site_content_v2', JSON.stringify(data));
+        localStorage.setItem(
+          getScopedStorageKey('lente_abierto_site_content_v2', tenantId),
+          JSON.stringify(data)
+        );
       } catch {}
       onUpdate(data);
     },
@@ -285,22 +608,30 @@ export function subscribeToSiteContent(
   );
 }
 
-export async function saveSiteContentToCloud(content: SiteContentConfig): Promise<void> {
+export async function saveSiteContentToCloud(
+  content: SiteContentConfig,
+  tenantId: string = getActiveTenantId()
+): Promise<void> {
   if (!db) return;
-  const path = 'siteConfig/main';
+  const docId = getSiteConfigDocId(tenantId);
+  const path = `siteConfig/${docId}`;
   try {
     const payload = sanitizePayload({
       ...content,
-      id: 'main',
+      id: docId,
+      photographerId: tenantId,
       galleriesInitialized: true,
       updatedAt: new Date().toISOString(),
     });
     if (!content.adminNotifications) {
       delete payload.adminNotifications;
     }
-    await setDoc(doc(db, 'siteConfig', 'main'), payload, { merge: true });
+    await setDoc(doc(db, 'siteConfig', docId), payload, { merge: true });
     try {
-      localStorage.setItem('lente_abierto_site_content_v2', JSON.stringify(content));
+      localStorage.setItem(
+        getScopedStorageKey('lente_abierto_site_content_v2', tenantId),
+        JSON.stringify(content)
+      );
     } catch {}
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -308,40 +639,54 @@ export async function saveSiteContentToCloud(content: SiteContentConfig): Promis
 }
 
 export async function saveAdminNotificationsStateToCloud(
-  state: AdminNotificationsState
+  state: AdminNotificationsState,
+  tenantId: string = getActiveTenantId()
 ): Promise<void> {
   if (!db) return;
-  const path = 'siteConfig/main';
+  const docId = getSiteConfigDocId(tenantId);
+  const path = `siteConfig/${docId}`;
   try {
     const payload = sanitizePayload({
+      id: docId,
+      photographerId: tenantId,
       adminNotifications: {
         clearedBeforeMs: Number(state.clearedBeforeMs) || 0,
         readIds: Array.isArray(state.readIds) ? state.readIds.slice(-300) : [],
       },
       updatedAt: new Date().toISOString(),
     });
-    await setDoc(doc(db, 'siteConfig', 'main'), payload, { merge: true });
+    await setDoc(doc(db, 'siteConfig', docId), payload, { merge: true });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 
 // ----------------------------------------------------------------------
-// DOWNLOAD LOGS & FAVORITES AUDIT CLOUD LOGS
+// DOWNLOAD LOGS & FAVORITES AUDIT CLOUD LOGS (TENANT SCOPED)
 // ----------------------------------------------------------------------
 
-export async function saveDownloadLogToCloud(log: DownloadLog): Promise<void> {
+export async function saveDownloadLogToCloud(
+  log: DownloadLog,
+  tenantId: string = getActiveTenantId()
+): Promise<void> {
   if (!db) return;
   const path = `downloadLogs/${log.id}`;
   try {
-    await setDoc(doc(db, 'downloadLogs', log.id), sanitizePayload(log));
+    await setDoc(
+      doc(db, 'downloadLogs', log.id),
+      sanitizePayload({
+        ...log,
+        photographerId: log.photographerId || tenantId,
+      })
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 }
 
 export function subscribeToDownloadLogs(
-  onUpdate: (logs: DownloadLog[]) => void
+  onUpdate: (logs: DownloadLog[]) => void,
+  tenantId: string = getActiveTenantId()
 ) {
   if (!db) return () => {};
   return onSnapshot(
@@ -350,15 +695,18 @@ export function subscribeToDownloadLogs(
       const byId = new Map<string, DownloadLog>();
       snapshot.forEach((docSnap) => {
         const data = docSnap.data() as DownloadLog;
-        if (data?.id) byId.set(data.id, data);
+        if (data?.id && belongsToTenant(data.photographerId, tenantId)) {
+          byId.set(data.id, data);
+        }
       });
-      // Keep any unsynced local pending download logs visible until flushed
+
       try {
-        const pendingRaw = localStorage.getItem('lente_abierto_pending_dl_logs_v1');
+        const pendingKey = getScopedStorageKey('lente_abierto_pending_dl_logs_v1', tenantId);
+        const pendingRaw = localStorage.getItem(pendingKey);
         const pending = pendingRaw ? (JSON.parse(pendingRaw) as DownloadLog[]) : [];
         if (Array.isArray(pending)) {
           for (const item of pending) {
-            if (item?.id && !byId.has(item.id)) {
+            if (item?.id && !byId.has(item.id) && belongsToTenant(item.photographerId, tenantId)) {
               byId.set(item.id, item);
             }
           }
@@ -369,7 +717,10 @@ export function subscribeToDownloadLogs(
         (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
       );
       try {
-        localStorage.setItem('lente_abierto_download_logs_v1', JSON.stringify(logs.slice(0, 500)));
+        localStorage.setItem(
+          getScopedStorageKey('lente_abierto_download_logs_v1', tenantId),
+          JSON.stringify(logs.slice(0, 500))
+        );
       } catch {}
       onUpdate(logs);
     },
@@ -379,11 +730,20 @@ export function subscribeToDownloadLogs(
   );
 }
 
-export async function saveFavoriteLogToCloud(log: FavoriteLog): Promise<void> {
+export async function saveFavoriteLogToCloud(
+  log: FavoriteLog,
+  tenantId: string = getActiveTenantId()
+): Promise<void> {
   if (!db) return;
   const path = `favoriteLogs/${log.id}`;
   try {
-    await setDoc(doc(db, 'favoriteLogs', log.id), sanitizePayload(log));
+    await setDoc(
+      doc(db, 'favoriteLogs', log.id),
+      sanitizePayload({
+        ...log,
+        photographerId: log.photographerId || tenantId,
+      })
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
@@ -399,7 +759,8 @@ export async function deleteFavoriteLogFromCloud(logId: string): Promise<void> {
 }
 
 export function subscribeToFavoriteLogs(
-  onUpdate: (logs: FavoriteLog[]) => void
+  onUpdate: (logs: FavoriteLog[]) => void,
+  tenantId: string = getActiveTenantId()
 ) {
   if (!db) return () => {};
   return onSnapshot(
@@ -407,11 +768,17 @@ export function subscribeToFavoriteLogs(
     (snapshot) => {
       const logs: FavoriteLog[] = [];
       snapshot.forEach((docSnap) => {
-        logs.push(docSnap.data() as FavoriteLog);
+        const data = docSnap.data() as FavoriteLog;
+        if (belongsToTenant(data?.photographerId, tenantId)) {
+          logs.push(data);
+        }
       });
       logs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
       try {
-        localStorage.setItem('lente_abierto_favorite_logs_v1', JSON.stringify(logs.slice(0, 1000)));
+        localStorage.setItem(
+          getScopedStorageKey('lente_abierto_favorite_logs_v1', tenantId),
+          JSON.stringify(logs.slice(0, 1000))
+        );
       } catch {}
       onUpdate(logs);
     },
@@ -421,18 +788,38 @@ export function subscribeToFavoriteLogs(
   );
 }
 
-export async function saveInquiryToCloud(inquiry: BookingInquiry): Promise<void> {
+export async function saveInquiryToCloud(
+  inquiry: BookingInquiry,
+  tenantId: string = getActiveTenantId()
+): Promise<void> {
   if (!db) return;
   const path = `inquiries/${inquiry.id}`;
   try {
-    await setDoc(doc(db, 'inquiries', inquiry.id), sanitizePayload(inquiry));
+    await setDoc(
+      doc(db, 'inquiries', inquiry.id),
+      sanitizePayload({
+        ...inquiry,
+        photographerId: inquiry.photographerId || tenantId,
+      })
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 }
 
+export async function deleteInquiryFromCloud(inquiryId: string): Promise<void> {
+  if (!db || !inquiryId) return;
+  const path = `inquiries/${inquiryId}`;
+  try {
+    await deleteDoc(doc(db, 'inquiries', inquiryId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 export function subscribeToInquiries(
-  onUpdate: (inquiries: BookingInquiry[]) => void
+  onUpdate: (inquiries: BookingInquiry[]) => void,
+  tenantId: string = getActiveTenantId()
 ) {
   if (!db) return () => {};
   return onSnapshot(
@@ -440,11 +827,17 @@ export function subscribeToInquiries(
     (snapshot) => {
       const list: BookingInquiry[] = [];
       snapshot.forEach((docSnap) => {
-        list.push(docSnap.data() as BookingInquiry);
+        const data = docSnap.data() as BookingInquiry;
+        if (belongsToTenant(data?.photographerId, tenantId)) {
+          list.push(data);
+        }
       });
       list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       try {
-        localStorage.setItem('lente_abierto_inquiries_v2', JSON.stringify(list));
+        localStorage.setItem(
+          getScopedStorageKey('lente_abierto_inquiries_v2', tenantId),
+          JSON.stringify(list)
+        );
       } catch {}
       onUpdate(list);
     },
@@ -455,15 +848,19 @@ export function subscribeToInquiries(
 }
 
 // ----------------------------------------------------------------------
-// USER PROFILES CLOUD SYNC
+// USER PROFILES CLOUD SYNC (TENANT SCOPED)
 // ----------------------------------------------------------------------
 
-export async function saveUserToCloud(user: UserProfile): Promise<void> {
+export async function saveUserToCloud(
+  user: UserProfile,
+  tenantId: string = getActiveTenantId()
+): Promise<void> {
   if (!db) return;
   const path = `users/${user.id}`;
   try {
     const payload = sanitizePayload({
       ...user,
+      photographerId: user.photographerId || tenantId,
       updatedAt: new Date().toISOString(),
     });
     await setDoc(doc(db, 'users', user.id), payload);
@@ -482,11 +879,14 @@ export async function deleteUserFromCloud(userId: string): Promise<void> {
   }
 }
 
-export async function syncAllUsersToCloud(users: UserProfile[]): Promise<void> {
+export async function syncAllUsersToCloud(
+  users: UserProfile[],
+  tenantId: string = getActiveTenantId()
+): Promise<void> {
   if (!db || !users || users.length === 0) return;
   for (const u of users) {
     try {
-      await saveUserToCloud(u);
+      await saveUserToCloud(u, u.photographerId || tenantId);
     } catch (e) {
       console.warn(`Could not sync user ${u.id} to cloud:`, e);
     }
@@ -510,7 +910,8 @@ function isLegacyVisibleAdminUser(u: Partial<UserProfile>): boolean {
 }
 
 export function subscribeToUsers(
-  onUpdate: (users: UserProfile[]) => void
+  onUpdate: (users: UserProfile[]) => void,
+  tenantId: string = getActiveTenantId()
 ) {
   if (!db) return () => {};
 
@@ -523,9 +924,16 @@ export function subscribeToUsers(
           if (snapshot.metadata.fromCache) {
             return;
           }
-          const initialUser = sanitizePayload(DEFAULT_PHOTOGRAPHER_PROFILE);
-          await setDoc(doc(db, 'users', initialUser.id), initialUser);
-          onUpdate([DEFAULT_PHOTOGRAPHER_PROFILE]);
+          if (tenantId === DEFAULT_TENANT_ID) {
+            const initialUser = sanitizePayload({
+              ...DEFAULT_PHOTOGRAPHER_PROFILE,
+              photographerId: DEFAULT_TENANT_ID,
+            });
+            await setDoc(doc(db, 'users', initialUser.id), initialUser);
+            onUpdate([initialUser]);
+          } else {
+            onUpdate([]);
+          }
           return;
         }
 
@@ -533,15 +941,19 @@ export function subscribeToUsers(
         snapshot.forEach((docSnap) => {
           const userData = docSnap.data() as UserProfile;
           if (isLegacyVisibleAdminUser(userData)) {
-            // Auto-purge legacy visible 'admin'/'admi' doc from Firestore
             deleteDoc(doc(db, 'users', docSnap.id)).catch(() => {});
             return;
           }
-          users.push(userData);
+          if (belongsToTenant(userData.photographerId, tenantId)) {
+            users.push(userData);
+          }
         });
 
         try {
-          localStorage.setItem('lente_abierto_users_v2', JSON.stringify(users));
+          localStorage.setItem(
+            getScopedStorageKey('lente_abierto_users_v2', tenantId),
+            JSON.stringify(users)
+          );
         } catch {}
 
         onUpdate(users);
@@ -573,7 +985,15 @@ export async function getDatabaseStatsFromCloud(): Promise<{
   if (!db) {
     return { collections: [], totalDocs: 0, totalBytes: 0 };
   }
-  const names = ['galleries', 'users', 'siteConfig', 'inquiries', 'downloadLogs', 'favoriteLogs'];
+  const names = [
+    'photographers',
+    'galleries',
+    'users',
+    'siteConfig',
+    'inquiries',
+    'downloadLogs',
+    'favoriteLogs',
+  ];
   const collections: DatabaseCollectionStat[] = [];
   let totalDocs = 0;
   let totalBytes = 0;
@@ -623,24 +1043,28 @@ export async function wipeAllDatabaseCollectionsFromCloud(): Promise<void> {
   for (const col of targetCollections) {
     await clearCollectionDocs(col);
   }
-  // Keep siteConfig/main initialized so empty galleries do NOT auto-reseed demos
   await setDoc(
     doc(db, 'siteConfig', 'main'),
     sanitizePayload({
       ...DEFAULT_SITE_CONTENT,
       id: 'main',
+      photographerId: DEFAULT_TENANT_ID,
       galleriesInitialized: true,
       updatedAt: new Date().toISOString(),
     })
   );
-  // Restore only the primary photographer profile in users so the app has a valid profile base
   await setDoc(
     doc(db, 'users', DEFAULT_PHOTOGRAPHER_PROFILE.id),
-    sanitizePayload(DEFAULT_PHOTOGRAPHER_PROFILE)
+    sanitizePayload({
+      ...DEFAULT_PHOTOGRAPHER_PROFILE,
+      photographerId: DEFAULT_TENANT_ID,
+    })
   );
 }
 
-export async function factoryResetSiteInCloud(reseedDemoGalleries = false): Promise<void> {
+export async function factoryResetSiteInCloud(
+  reseedDemoGalleries = false
+): Promise<void> {
   if (!db) return;
   const targetCollections = ['galleries', 'inquiries', 'downloadLogs', 'favoriteLogs', 'users'];
   for (const col of targetCollections) {
@@ -650,6 +1074,7 @@ export async function factoryResetSiteInCloud(reseedDemoGalleries = false): Prom
   const resetConfig = sanitizePayload({
     ...DEFAULT_SITE_CONTENT,
     id: 'main',
+    photographerId: DEFAULT_TENANT_ID,
     galleriesInitialized: true,
     updatedAt: new Date().toISOString(),
   });
@@ -657,12 +1082,18 @@ export async function factoryResetSiteInCloud(reseedDemoGalleries = false): Prom
 
   await setDoc(
     doc(db, 'users', DEFAULT_PHOTOGRAPHER_PROFILE.id),
-    sanitizePayload(DEFAULT_PHOTOGRAPHER_PROFILE)
+    sanitizePayload({
+      ...DEFAULT_PHOTOGRAPHER_PROFILE,
+      photographerId: DEFAULT_TENANT_ID,
+    })
   );
 
   if (reseedDemoGalleries) {
     for (const g of INITIAL_GALLERIES) {
-      await setDoc(doc(db, 'galleries', g.id), sanitizePayload(g));
+      await setDoc(
+        doc(db, 'galleries', g.id),
+        sanitizePayload({ ...g, photographerId: DEFAULT_TENANT_ID })
+      );
     }
   }
 }

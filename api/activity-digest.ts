@@ -1,6 +1,7 @@
-// Vercel Serverless Function: Twice-Daily Anti-Spam Activity Digest (09:00 & 21:00 CDMX)
-// Queries Firestore downloadLogs & favoriteLogs for the 12-hour window and sends ONE concise summary email
-// ONLY when there is new activity. Zero emails are sent during quiet periods.
+// Vercel Serverless Function: Multi-Photographer Daytime Anti-Spam Activity Digest
+// Queries Firestore photographers, downloadLogs & favoriteLogs for each active daytime CDMX slot
+// (9 AM covers 21:00-09:00; 11, 13, 15, 17, 19, 21 cover 2-hour windows) and sends ONE summary email
+// per active photographer ONLY when that photographer has new activity.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,6 +17,7 @@ interface FirestoreValue {
 
 interface ActivityRecord {
   id: string;
+  photographerId: string;
   galleryId: string;
   galleryTitle: string;
   photoTitle: string;
@@ -27,7 +29,35 @@ interface ActivityRecord {
   timestampMs: number;
 }
 
+interface PhotographerRecord {
+  id: string;
+  slug: string;
+  name: string;
+  brandName: string;
+  email: string;
+  reportEmail: string;
+  active: boolean;
+  isDefault: boolean;
+  validFrom: string;
+  validUntil: string;
+}
+
+const DEFAULT_TENANT_ID = 'lenteabiertomx';
+const PLATFORM_BASE_URL = 'https://studiophotomx.vercel.app';
 const CDMX_TIMEZONE = 'America/Mexico_City';
+
+const DEFAULT_PHOTOGRAPHER: PhotographerRecord = {
+  id: DEFAULT_TENANT_ID,
+  slug: DEFAULT_TENANT_ID,
+  name: 'Martín Castillo',
+  brandName: 'Lente Abierto MX',
+  email: 'casm830903@gmail.com',
+  reportEmail: 'casm830903@gmail.com',
+  active: true,
+  isDefault: true,
+  validFrom: '2025-01-01',
+  validUntil: '',
+};
 
 function escapeHtml(raw: string): string {
   return raw
@@ -105,7 +135,6 @@ function getCdmxDateParts(date: Date): {
 }
 
 function cdmxWallTimeToUtcMs(year: number, month: number, day: number, hour: number): number {
-  // Mexico City is permanently UTC-6 (no DST since 2023). Verify against Intl in case rules ever change.
   let candidate = Date.UTC(year, month - 1, day, hour + 6, 0, 0, 0);
   const check = getCdmxDateParts(new Date(candidate));
   const desiredUtcWall = Date.UTC(year, month - 1, day, hour, 0, 0, 0);
@@ -137,7 +166,6 @@ function parseSlotHour(slotParam: string | undefined, currentCdmxHour: number): 
     return numeric;
   }
 
-  // Fallback: pick the most recent daytime boundary <= currentCdmxHour (or 21 if overnight)
   const validHours = [9, 11, 13, 15, 17, 19, 21];
   let best = 21;
   for (const h of validHours) {
@@ -218,6 +246,84 @@ function strField(fields: Record<string, FirestoreValue> | undefined, key: strin
   return (fields?.[key]?.stringValue || '').trim();
 }
 
+function boolField(
+  fields: Record<string, FirestoreValue> | undefined,
+  key: string,
+  fallback: boolean
+): boolean {
+  const val = fields?.[key]?.booleanValue;
+  return typeof val === 'boolean' ? val : fallback;
+}
+
+function isPhotographerActiveToday(p: PhotographerRecord, now: Date): boolean {
+  if (!p.active) return false;
+  const todayIso = new Intl.DateTimeFormat('en-CA', {
+    timeZone: CDMX_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+  if (p.validFrom && todayIso < p.validFrom) return false;
+  if (p.validUntil && todayIso > p.validUntil) return false;
+  return true;
+}
+
+async function fetchPhotographers(
+  projectId: string,
+  databaseId: string
+): Promise<PhotographerRecord[]> {
+  try {
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      projectId
+    )}/databases/${encodeURIComponent(databaseId)}/documents:runQuery`;
+
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'photographers' }],
+          limit: 200,
+        },
+      }),
+    });
+
+    if (!response.ok) return [DEFAULT_PHOTOGRAPHER];
+
+    const rows = (await response.json()) as Array<{
+      document?: { name: string; fields?: Record<string, FirestoreValue> };
+    }>;
+
+    const list: PhotographerRecord[] = [];
+    for (const row of rows) {
+      const f = row.document?.fields;
+      if (!f) continue;
+      const id = strField(f, 'id') || row.document!.name.split('/').pop() || '';
+      const slug = strField(f, 'slug') || id;
+      if (!id || !slug) continue;
+      list.push({
+        id,
+        slug,
+        name: strField(f, 'name') || slug,
+        brandName: strField(f, 'brandName') || strField(f, 'name') || slug,
+        email: strField(f, 'email'),
+        reportEmail: strField(f, 'reportEmail') || strField(f, 'email'),
+        active: boolField(f, 'active', true),
+        isDefault: boolField(f, 'isDefault', id === DEFAULT_TENANT_ID),
+        validFrom: strField(f, 'validFrom'),
+        validUntil: strField(f, 'validUntil'),
+      });
+    }
+
+    if (!list.some((p) => p.id === DEFAULT_TENANT_ID)) {
+      list.unshift(DEFAULT_PHOTOGRAPHER);
+    }
+    return list;
+  } catch {
+    return [DEFAULT_PHOTOGRAPHER];
+  }
+}
+
 async function queryLogsInWindow(
   projectId: string,
   databaseId: string,
@@ -226,8 +332,6 @@ async function queryLogsInWindow(
   endMs: number,
   startIso: string
 ): Promise<ActivityRecord[]> {
-  // Subtract 1 day margin in Firestore string comparison to guard against slight clock/format differences,
-  // then enforce exact millisecond boundaries [startMs, endMs) in JS. Zero composite index required.
   const queryStartIso = new Date(startMs - 60 * 60 * 1000).toISOString();
   const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     projectId
@@ -275,6 +379,7 @@ async function queryLogsInWindow(
     const docId = doc.name.split('/').pop() || '';
     records.push({
       id: strField(doc.fields, 'id') || docId,
+      photographerId: strField(doc.fields, 'photographerId') || DEFAULT_TENANT_ID,
       galleryId: strField(doc.fields, 'galleryId'),
       galleryTitle: strField(doc.fields, 'galleryTitle') || 'Galería',
       photoTitle: strField(doc.fields, 'photoTitle') || 'Fotografía',
@@ -292,17 +397,19 @@ async function queryLogsInWindow(
 
 async function fetchSiteMetadata(
   projectId: string,
-  databaseId: string
+  databaseId: string,
+  photographer: PhotographerRecord
 ): Promise<{ brandName: string; contactEmail: string }> {
   const fallback = {
-    brandName: 'Lente Abierto MX',
-    contactEmail: 'casm830903@gmail.com',
+    brandName: photographer.brandName || 'Lente Abierto MX',
+    contactEmail: photographer.reportEmail || photographer.email || 'casm830903@gmail.com',
   };
 
   try {
+    const configDocId = photographer.id === DEFAULT_TENANT_ID ? 'main' : photographer.id;
     const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       projectId
-    )}/databases/${encodeURIComponent(databaseId)}/documents/siteConfig/main`;
+    )}/databases/${encodeURIComponent(databaseId)}/documents/siteConfig/${encodeURIComponent(configDocId)}`;
     const res = await fetch(endpoint);
     if (!res.ok) return fallback;
     const doc = (await res.json()) as { fields?: Record<string, FirestoreValue> };
@@ -310,7 +417,8 @@ async function fetchSiteMetadata(
     const contactFields = doc.fields?.contact?.mapValue?.fields;
     return {
       brandName: strField(generalFields, 'brandName') || fallback.brandName,
-      contactEmail: strField(contactFields, 'email') || fallback.contactEmail,
+      contactEmail:
+        photographer.reportEmail || strField(contactFields, 'email') || fallback.contactEmail,
     };
   } catch {
     return fallback;
@@ -445,7 +553,7 @@ function buildDigestHtml(params: {
 
       <div style="text-align:center;margin-top:24px;">
         <a href="${safeAppUrl}" style="display:inline-block;padding:12px 24px;background:#111215;color:#f59e0b;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;letter-spacing:0.5px;">
-          Abrir Panel de Administración
+          Abrir Portafolio (${safeBrand})
         </a>
       </div>
     </div>
@@ -488,7 +596,7 @@ function buildDigestHtml(params: {
     lines.push('');
   }
 
-  lines.push(`Panel: ${appUrl}`);
+  lines.push(`Sitio: ${appUrl}`);
 
   return { html, text: lines.join('\n') };
 }
@@ -524,6 +632,7 @@ export default async function handler(req: any, res: any) {
   }
 
   try {
+    const now = new Date();
     const { projectId, databaseId } = getFirebaseConfig();
     let urlSearchParams: URLSearchParams | null = null;
     try {
@@ -538,9 +647,10 @@ export default async function handler(req: any, res: any) {
       (typeof req.query?.hours === 'string' ? req.query.hours : undefined) ??
       (urlSearchParams?.get('hours') || undefined);
 
-    const windowInfo = resolveDigestWindow(slotParam, hoursParam, new Date());
+    const windowInfo = resolveDigestWindow(slotParam, hoursParam, now);
 
-    const [downloads, favorites] = await Promise.all([
+    const [photographers, downloads, favorites] = await Promise.all([
+      fetchPhotographers(projectId, databaseId),
       queryLogsInWindow(
         projectId,
         databaseId,
@@ -559,7 +669,6 @@ export default async function handler(req: any, res: any) {
       ),
     ]);
 
-    // Anti-spam guard: never send an email when there is zero activity in this window
     if (downloads.length === 0 && favorites.length === 0) {
       console.log('[activity-digest] Skipped (0 activity)', windowInfo.slot, windowInfo.windowLabel);
       res.statusCode = 200;
@@ -597,66 +706,102 @@ export default async function handler(req: any, res: any) {
       return;
     }
 
-    const siteMeta = await fetchSiteMetadata(projectId, databaseId);
-    const recipientEmail = (process.env.REPORT_TO_EMAIL || siteMeta.contactEmail).trim();
-    const fromEmail = (
-      process.env.REPORT_FROM_EMAIL || `${siteMeta.brandName} <onboarding@resend.dev>`
-    ).trim();
-    const appUrl = (process.env.APP_URL || 'https://lenteabiertomx.vercel.app').trim();
+    const baseAppUrl = (process.env.APP_URL || PLATFORM_BASE_URL).trim().replace(/\/+$/, '');
+    const results: Array<{
+      photographerId: string;
+      brandName: string;
+      recipientEmail: string;
+      downloads: number;
+      favorites: number;
+      sent: boolean;
+      emailId?: string | null;
+      error?: unknown;
+    }> = [];
 
-    const { html, text } = buildDigestHtml({
-      brandName: siteMeta.brandName,
-      slotLabel: windowInfo.slotLabel,
-      windowLabel: windowInfo.windowLabel,
-      downloads,
-      favorites,
-      appUrl,
-    });
+    for (const photographer of photographers) {
+      if (!isPhotographerActiveToday(photographer, now)) continue;
 
-    const subject = `[${siteMeta.brandName}] Reporte ${windowInfo.slotLabel}: ${downloads.length} descarga(s) y ${favorites.length} favorito(s)`;
+      const tenantDownloads = downloads.filter((d) => d.photographerId === photographer.id);
+      const tenantFavorites = favorites.filter((f) => f.photographerId === photographer.id);
 
-    const emailRes = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${resendApiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: [recipientEmail],
-        subject,
-        html,
-        text,
-      }),
-    });
+      if (tenantDownloads.length === 0 && tenantFavorites.length === 0) {
+        continue;
+      }
 
-    const emailPayload = await emailRes.json().catch(() => ({}));
-    if (!emailRes.ok) {
-      console.error('[activity-digest] Resend error:', emailRes.status, emailPayload);
-      res.statusCode = 502;
-      res.setHeader('Content-Type', 'application/json');
-      res.end(
-        JSON.stringify({
-          ok: false,
-          sent: false,
+      const siteMeta = await fetchSiteMetadata(projectId, databaseId, photographer);
+      const recipientEmail = (
+        photographer.id === DEFAULT_TENANT_ID && process.env.REPORT_TO_EMAIL
+          ? process.env.REPORT_TO_EMAIL
+          : photographer.reportEmail || photographer.email || siteMeta.contactEmail
+      ).trim();
+
+      if (!recipientEmail) continue;
+
+      const fromEmail = (
+        process.env.REPORT_FROM_EMAIL || `${siteMeta.brandName} <onboarding@resend.dev>`
+      ).trim();
+      const tenantAppUrl = `${baseAppUrl}/${encodeURIComponent(photographer.slug)}`;
+
+      const { html, text } = buildDigestHtml({
+        brandName: siteMeta.brandName,
+        slotLabel: windowInfo.slotLabel,
+        windowLabel: windowInfo.windowLabel,
+        downloads: tenantDownloads,
+        favorites: tenantFavorites,
+        appUrl: tenantAppUrl,
+      });
+
+      const subject = `[${siteMeta.brandName}] Reporte ${windowInfo.slotLabel}: ${tenantDownloads.length} descarga(s) y ${tenantFavorites.length} favorito(s)`;
+
+      const emailRes = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [recipientEmail],
+          subject,
+          html,
+          text,
+        }),
+      });
+
+      const emailPayload = await emailRes.json().catch(() => ({}));
+      if (!emailRes.ok) {
+        console.error('[activity-digest] Resend error for', photographer.id, emailRes.status, emailPayload);
+        results.push({
+          photographerId: photographer.id,
+          brandName: siteMeta.brandName,
           recipientEmail,
-          error: 'Error al enviar correo mediante Resend.',
-          details: emailPayload,
-        })
-      );
-      return;
+          downloads: tenantDownloads.length,
+          favorites: tenantFavorites.length,
+          sent: false,
+          error: emailPayload,
+        });
+      } else {
+        results.push({
+          photographerId: photographer.id,
+          brandName: siteMeta.brandName,
+          recipientEmail,
+          downloads: tenantDownloads.length,
+          favorites: tenantFavorites.length,
+          sent: true,
+          emailId: (emailPayload as { id?: string }).id || null,
+        });
+      }
     }
 
-    console.log('[activity-digest] Email sent:', (emailPayload as { id?: string }).id, recipientEmail);
-    res.statusCode = 200;
+    const sentCount = results.filter((r) => r.sent).length;
+    res.statusCode = results.length > 0 && sentCount === 0 ? 502 : 200;
     res.setHeader('Content-Type', 'application/json');
     res.end(
       JSON.stringify({
-        ok: true,
-        sent: true,
-        recipientEmail,
-        emailId: (emailPayload as { id?: string }).id || null,
-        counts: { downloads: downloads.length, favorites: favorites.length },
+        ok: sentCount > 0 || results.length === 0,
+        sent: sentCount > 0,
+        sentCount,
+        results,
         window: {
           slot: windowInfo.slot,
           label: windowInfo.windowLabel,

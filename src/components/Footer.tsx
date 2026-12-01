@@ -26,9 +26,12 @@ export const Footer: React.FC<FooterProps> = ({
   generalConfig,
 }) => {
   const contact = contactConfig || DEFAULT_SITE_CONTENT.contact;
-  const whatsappNumber = (contact.whatsapp || contact.phone || '527773743420').replace(/[^0-9]/g, '');
-  const igHandle = contact.instagramHandle || '@lente.abierto.mx';
-  const igUrl = `https://instagram.com/${igHandle.replace('@', '')}`;
+  const rawWa = (contact.whatsapp || contact.phone || '').replace(/[^0-9]/g, '');
+  const whatsappNumber = rawWa.length === 10 ? `52${rawWa}` : rawWa;
+  const igHandle = (contact.instagramHandle || '').trim();
+  const formattedIg = igHandle ? (igHandle.startsWith('@') ? igHandle : `@${igHandle}`) : '';
+  const igUrl = formattedIg ? `https://instagram.com/${formattedIg.replace(/^@/, '')}` : '';
+  const brandTitle = generalConfig?.brandName || 'Estudio Fotográfico';
 
   const [shutterEnabled, setShutterEnabled] = useState<boolean>(() => isShutterSoundEnabled());
 
@@ -60,46 +63,63 @@ export const Footer: React.FC<FooterProps> = ({
                 )}
               </div>
               <span className="font-editorial text-2xl tracking-[0.2em] font-medium text-white uppercase">
-                {generalConfig?.brandName || 'Lente Abierto MX'}
+                {brandTitle}
               </span>
             </div>
             <p className="text-zinc-400 font-light leading-relaxed max-w-md text-sm">
               {generalConfig?.footerDescription ||
-                'Plataforma de portafolio y entrega privada de galerías fotográficas de alta fidelidad. Capturando la luz, arquitectura y autenticidad del México contemporáneo con respeto visual y técnica editorial.'}
+                'Plataforma de portafolio y entrega privada de galerías fotográficas de alta fidelidad.'}
             </p>
             <div className="flex items-center gap-4 pt-2 text-zinc-300">
-              <a
-                href={igUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="p-2 rounded-full bg-white/5 hover:bg-white/10 hover:text-rose-400 transition-colors"
-                aria-label={`Instagram ${igHandle}`}
-                title={igHandle}
-              >
-                <Instagram className="w-4 h-4" />
-              </a>
-              <a
-                href={`mailto:${contact.email}`}
-                className="p-2 rounded-full bg-white/5 hover:bg-white/10 hover:text-amber-400 transition-colors"
-                aria-label={`Correo ${contact.email}`}
-                title={contact.email}
-              >
-                <Mail className="w-4 h-4" />
-              </a>
-              <a
-                href={`https://wa.me/${whatsappNumber}`}
-                target="_blank"
-                rel="noreferrer"
-                className="p-2 rounded-full bg-white/5 hover:bg-white/10 hover:text-emerald-400 transition-colors"
-                aria-label={`WhatsApp ${contact.phone}`}
-                title={contact.phone}
-              >
-                <Phone className="w-4 h-4" />
-              </a>
+              {igUrl && (
+                <a
+                  href={igUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="p-2 rounded-full bg-white/5 hover:bg-white/10 hover:text-rose-400 transition-colors"
+                  aria-label={`Instagram ${formattedIg}`}
+                  title={formattedIg}
+                >
+                  <Instagram className="w-4 h-4" />
+                </a>
+              )}
+              {contact.email && (
+                <a
+                  href={`mailto:${contact.email}`}
+                  className="p-2 rounded-full bg-white/5 hover:bg-white/10 hover:text-amber-400 transition-colors"
+                  aria-label={`Correo ${contact.email}`}
+                  title={contact.email}
+                >
+                  <Mail className="w-4 h-4" />
+                </a>
+              )}
+              {whatsappNumber && (
+                <a
+                  href={`https://wa.me/${whatsappNumber}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="p-2 rounded-full bg-white/5 hover:bg-white/10 hover:text-emerald-400 transition-colors"
+                  aria-label={`WhatsApp ${contact.phone || whatsappNumber}`}
+                  title={contact.phone || whatsappNumber}
+                >
+                  <Phone className="w-4 h-4" />
+                </a>
+              )}
             </div>
-            <p className="text-[11px] text-zinc-500 font-mono">
-              Instagram: <a href={igUrl} target="_blank" rel="noreferrer" className="text-amber-400/90 hover:underline">{igHandle}</a> · Tel: {contact.phone}
-            </p>
+            {(formattedIg || contact.phone) && (
+              <p className="text-[11px] text-zinc-500 font-mono">
+                {formattedIg && (
+                  <>
+                    Instagram:{' '}
+                    <a href={igUrl} target="_blank" rel="noreferrer" className="text-amber-400/90 hover:underline">
+                      {formattedIg}
+                    </a>
+                  </>
+                )}
+                {formattedIg && contact.phone ? ' · ' : ''}
+                {contact.phone ? `Tel: ${contact.phone}` : ''}
+              </p>
+            )}
           </div>
 
           {/* Quick links */}
@@ -168,7 +188,7 @@ export const Footer: React.FC<FooterProps> = ({
             <div className="space-y-2 text-xs text-zinc-400">
               <p className="flex items-start gap-2">
                 <MapPin className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
-                <span>{contact.locationTitle || 'Cuernavaca, Morelos / CDMX / Oaxaca'}</span>
+                <span>{contact.locationTitle || 'México'}</span>
               </p>
               <p className="flex items-center gap-2 pt-2">
                 <Shield className="w-4 h-4 text-emerald-400 flex-shrink-0" />
@@ -180,7 +200,7 @@ export const Footer: React.FC<FooterProps> = ({
 
         <div className="pt-8 flex flex-col md:flex-row items-center justify-between gap-4 text-[11px] text-zinc-500">
           <div className="flex flex-wrap items-center justify-center md:justify-start gap-x-3 gap-y-1.5">
-            <p>© {new Date().getFullYear()} {generalConfig?.brandName || 'Lente Abierto MX'}. Todos los derechos reservados.</p>
+            <p>© {new Date().getFullYear()} {brandTitle}. Todos los derechos reservados.</p>
             <span className="hidden sm:inline text-zinc-700" aria-hidden="true">·</span>
             <nav aria-label="Enlaces fijos del estudio" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
               <button
@@ -190,26 +210,34 @@ export const Footer: React.FC<FooterProps> = ({
               >
                 Biografía
               </button>
-              <span className="text-zinc-700" aria-hidden="true">·</span>
-              <a
-                href={igUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="text-zinc-400 hover:text-rose-400 transition-colors inline-flex items-center gap-1 underline-offset-2 hover:underline"
-              >
-                <Instagram className="w-3 h-3" />
-                <span>Instagram</span>
-              </a>
-              <span className="text-zinc-700" aria-hidden="true">·</span>
-              <a
-                href={`https://wa.me/${whatsappNumber.length === 10 ? `52${whatsappNumber}` : whatsappNumber}`}
-                target="_blank"
-                rel="noreferrer"
-                className="text-zinc-400 hover:text-emerald-400 transition-colors inline-flex items-center gap-1 underline-offset-2 hover:underline"
-              >
-                <Phone className="w-3 h-3" />
-                <span>WhatsApp</span>
-              </a>
+              {igUrl && (
+                <>
+                  <span className="text-zinc-700" aria-hidden="true">·</span>
+                  <a
+                    href={igUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-zinc-400 hover:text-rose-400 transition-colors inline-flex items-center gap-1 underline-offset-2 hover:underline"
+                  >
+                    <Instagram className="w-3 h-3" />
+                    <span>Instagram</span>
+                  </a>
+                </>
+              )}
+              {whatsappNumber && (
+                <>
+                  <span className="text-zinc-700" aria-hidden="true">·</span>
+                  <a
+                    href={`https://wa.me/${whatsappNumber}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-zinc-400 hover:text-emerald-400 transition-colors inline-flex items-center gap-1 underline-offset-2 hover:underline"
+                  >
+                    <Phone className="w-3 h-3" />
+                    <span>WhatsApp</span>
+                  </a>
+                </>
+              )}
             </nav>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3 shrink-0">

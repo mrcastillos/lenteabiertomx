@@ -11,8 +11,16 @@ import { AdminPanel } from './components/AdminPanel';
 import { AuthModal } from './components/AuthModal';
 import { AdminAuthModal } from './components/AdminAuthModal';
 import { InstagramFeed } from './components/InstagramFeed';
+import { PlatformRootPage } from './components/PlatformRootPage';
+import { RootAdminConsole } from './components/RootAdminConsole';
 import { CloudSyncToast } from './components/CloudSyncToast';
-import { Gallery, UserProfile, SiteContentConfig, FavoriteLog } from './types';
+import {
+  Gallery,
+  UserProfile,
+  SiteContentConfig,
+  FavoriteLog,
+  PhotographerTenant,
+} from './types';
 import {
   getStoredGalleries,
   saveGalleries,
@@ -43,9 +51,20 @@ import {
   incrementGalleryViewsInCloud,
   subscribeToSiteContent,
   saveSiteContentToCloud,
+  savePhotographerToCloud,
   subscribeToUsers,
   subscribeToFavoriteLogs,
+  subscribeToPhotographers,
 } from './services/firestoreSync';
+import {
+  DEFAULT_PRIMARY_PHOTOGRAPHER,
+  DEFAULT_TENANT_ID,
+  getPhotographerValidityStatus,
+  getStoredPhotographers,
+  getTenantPublicUrl,
+  resolveTenantFromList,
+  setActiveTenantId,
+} from './services/tenantService';
 import { DEFAULT_APPEARANCE, getReadableContrastColor, isLightColor } from './utils/themePresets';
 import { ThemePresetContext } from './components/ThemedCameraIcon';
 import { attachGlobalShutterClickListener } from './utils/shutterSound';
@@ -61,21 +80,39 @@ interface AppHistoryState {
   depth: number;
 }
 
+function getInitialTenantBootState() {
+  const list = getStoredPhotographers();
+  const resolution = resolveTenantFromList(list);
+  setActiveTenantId(resolution.tenant?.id || DEFAULT_TENANT_ID);
+  return { list, resolution };
+}
+
+const INITIAL_BOOT = getInitialTenantBootState();
+
 export default function App() {
   const [currentTab, setCurrentTab] = useState<AppTab>('biography');
 
-  const [galleries, setGalleries] = useState<Gallery[]>([]);
-  const galleriesRef = useRef<Gallery[]>([]);
+  const [photographers, setPhotographers] = useState<PhotographerTenant[]>(INITIAL_BOOT.list);
+  const [photographersSyncedFromCloud, setPhotographersSyncedFromCloud] = useState<boolean>(false);
+  const [tenantResolution, setTenantResolution] = useState(INITIAL_BOOT.resolution);
+  const activeTenant: PhotographerTenant =
+    tenantResolution.tenant || DEFAULT_PRIMARY_PHOTOGRAPHER;
+  const activeTenantId = activeTenant.id;
+  setActiveTenantId(activeTenantId);
+
+  const [galleries, setGalleries] = useState<Gallery[]>(() => getStoredGalleries());
+  const galleriesRef = useRef<Gallery[]>(galleries);
   const [selectedGallery, setSelectedGallery] = useState<Gallery | null>(null);
   const [previewPhotoId, setPreviewPhotoId] = useState<string | null>(null);
-  const [favorites, setFavorites] = useState<string[]>([]);
+  const [favorites, setFavorites] = useState<string[]>(() => getFavorites());
   const [favoriteLogs, setFavoriteLogs] = useState<FavoriteLog[]>(() => getStoredFavoriteLogs());
-  const [currentUser, setUser] = useState<UserProfile | null>(null);
-  const [isAdmin, setIsAdmin] = useState<boolean>(false);
-  const [isSuperAdmin, setIsSuperAdmin] = useState<boolean>(false);
-  const [siteContent, setSiteContent] = useState<SiteContentConfig>(getStoredSiteContent());
+  const [currentUser, setUser] = useState<UserProfile | null>(() => getCurrentUser());
+  const [isAdmin, setIsAdmin] = useState<boolean>(() => isAdminLoggedIn(activeTenantId));
+  const [isSuperAdmin, setIsSuperAdmin] = useState<boolean>(() => isSuperAdminLoggedIn());
+  const [siteContent, setSiteContent] = useState<SiteContentConfig>(() => getStoredSiteContent());
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isAdminAuthModalOpen, setIsAdminAuthModalOpen] = useState(false);
+  const [previewRootLanding, setPreviewRootLanding] = useState(false);
   const [pendingSharedSlug, setPendingSharedSlug] = useState<string | null>(() => {
     try {
       return new URLSearchParams(window.location.search).get('galeria');
@@ -98,17 +135,8 @@ export default function App() {
     galleriesRef.current = galleries;
   }, [galleries]);
 
-  // Initialize data & browser history navigation on mount
+  // Subscribe to global photographers directory and initialize history + shutter listener
   useEffect(() => {
-    const loadedGalleries = getStoredGalleries();
-    galleriesRef.current = loadedGalleries;
-    setGalleries(loadedGalleries);
-    setFavorites(getFavorites());
-    setUser(getCurrentUser());
-    setIsAdmin(isAdminLoggedIn());
-    setIsSuperAdmin(isSuperAdminLoggedIn());
-
-    // Anchor root history entry so Back/Forward stays consistent inside the SPA
     try {
       if (!window.history.state?.lenteApp) {
         const initialState: AppHistoryState = {
@@ -127,7 +155,8 @@ export default function App() {
       const state = event.state as AppHistoryState | null;
       if (!state || !state.lenteApp) return;
 
-      const safeTab: AppTab = state.tab === 'admin' && !isAdminLoggedIn() ? 'biography' : state.tab;
+      const safeTab: AppTab =
+        state.tab === 'admin' && !isAdminLoggedIn(activeTenantId) && !isSuperAdminLoggedIn() ? 'biography' : state.tab;
       const targetGallery = state.galleryId
         ? galleriesRef.current.find((g) => g.id === state.galleryId) || null
         : null;
@@ -138,51 +167,107 @@ export default function App() {
     };
 
     window.addEventListener('popstate', handlePopState);
-
-    // Subscribe to live cloud galleries from Firestore
-    const unsubGalleries = subscribeToGalleries((cloudGalleries) => {
-      galleriesRef.current = cloudGalleries;
-      setGalleries(cloudGalleries);
-      setSelectedGallery((prev) => (prev ? cloudGalleries.find((g) => g.id === prev.id) || prev : null));
-    });
-
-    // Subscribe to live site content (CMS) from Firestore
-    const unsubContent = subscribeToSiteContent((cloudContent) => {
-      setSiteContent(cloudContent);
-    });
-
-    // Subscribe to live users from Firestore
-    const unsubUsers = subscribeToUsers((cloudUsers) => {
-      if (cloudUsers && cloudUsers.length > 0) {
-        saveStoredUsers(cloudUsers);
-        const fresh = getCurrentUser();
-        if (fresh) setUser(fresh);
-      }
-    });
-
-    // Subscribe to live favorite logs from Firestore
-    const unsubFavoriteLogs = subscribeToFavoriteLogs((cloudFavLogs) => {
-      setFavoriteLogs(cloudFavLogs);
-    });
-
-    // Retry any locally backed-up favorite/download logs that failed previously
-    flushPendingCloudLogs(true).catch(() => {});
-
-    // Single-shot mechanical camera shutter click feedback on interactive clicks
     const detachShutterListener = attachGlobalShutterClickListener();
+
+    const unsubPhotographers = subscribeToPhotographers((cloudList) => {
+      setPhotographers(cloudList);
+      setPhotographersSyncedFromCloud(true);
+    });
 
     return () => {
       detachShutterListener();
       window.removeEventListener('popstate', handlePopState);
+      unsubPhotographers();
+    };
+  }, []);
+
+  // Re-resolve active tenant whenever photographers list updates from Firestore
+  useEffect(() => {
+    const nextRes = resolveTenantFromList(
+      photographers,
+      typeof window !== 'undefined' ? window.location.pathname : '/',
+      typeof window !== 'undefined' ? window.location.hostname : ''
+    );
+    setActiveTenantId(nextRes.tenant?.id || DEFAULT_TENANT_ID);
+    setTenantResolution(nextRes);
+  }, [photographers]);
+
+  // Subscribe to tenant-scoped Firestore collections for the active photographer
+  useEffect(() => {
+    if (tenantResolution.isPlatformRoot || tenantResolution.notFound) return;
+
+    setActiveTenantId(activeTenantId);
+    const loadedGalleries = getStoredGalleries();
+    galleriesRef.current = loadedGalleries;
+    setGalleries(loadedGalleries);
+    setSiteContent(getStoredSiteContent());
+    setFavorites(getFavorites());
+    setFavoriteLogs(getStoredFavoriteLogs());
+    setUser(getCurrentUser());
+    setIsAdmin(isAdminLoggedIn(activeTenantId));
+    setIsSuperAdmin(isSuperAdminLoggedIn());
+
+    const unsubGalleries = subscribeToGalleries(
+      (cloudGalleries) => {
+        galleriesRef.current = cloudGalleries;
+        setGalleries(cloudGalleries);
+        setSelectedGallery((prev) =>
+          prev ? cloudGalleries.find((g) => g.id === prev.id) || prev : null
+        );
+      },
+      undefined,
+      activeTenantId
+    );
+
+    const unsubContent = subscribeToSiteContent(
+      (cloudContent) => {
+        setSiteContent(cloudContent);
+      },
+      activeTenantId,
+      activeTenant
+    );
+
+    const unsubUsers = subscribeToUsers((cloudUsers) => {
+      if (cloudUsers) {
+        saveStoredUsers(cloudUsers, activeTenantId);
+        const fresh = getCurrentUser();
+        if (fresh) setUser(fresh);
+      }
+    }, activeTenantId);
+
+    const unsubFavoriteLogs = subscribeToFavoriteLogs((cloudFavLogs) => {
+      setFavoriteLogs(cloudFavLogs);
+    }, activeTenantId);
+
+    flushPendingCloudLogs(true).catch(() => {});
+
+    return () => {
       unsubGalleries();
       unsubContent();
       unsubUsers();
       unsubFavoriteLogs();
     };
-  }, []);
+  }, [activeTenantId, tenantResolution.isPlatformRoot, tenantResolution.notFound]);
 
-  // Dynamically update document title, meta description, and favicon from CMS
+  // Dynamically update document title, meta description, and favicon from CMS or Platform Root
   useEffect(() => {
+    let link: HTMLLinkElement | null = document.querySelector("link[rel*='icon']");
+
+    if (tenantResolution.isPlatformRoot) {
+      document.title = 'StudioPhoto · Plataforma de Portafolios Fotográficos';
+      const meta = document.querySelector('meta[name="description"]');
+      if (meta) {
+        meta.setAttribute(
+          'content',
+          'Crea tu propio portafolio fotográfico independiente en StudioPhoto con galerías privadas, entregas desde Google Drive y portal de clientes.'
+        );
+      }
+      if (link) {
+        link.removeAttribute('href');
+      }
+      return;
+    }
+
     if (siteContent?.general?.pageTitle) {
       document.title = siteContent.general.pageTitle;
     }
@@ -193,7 +278,6 @@ export default function App() {
       }
     }
     if (siteContent?.general?.faviconUrl) {
-      let link: HTMLLinkElement | null = document.querySelector("link[rel*='icon']");
       if (!link) {
         link = document.createElement('link');
         link.type = 'image/x-icon';
@@ -201,6 +285,8 @@ export default function App() {
         document.getElementsByTagName('head')[0].appendChild(link);
       }
       link.href = siteContent.general.faviconUrl;
+    } else if (link) {
+      link.removeAttribute('href');
     }
 
     // Apply appearance CSS custom properties globally so all visitors see the active theme
@@ -216,7 +302,7 @@ export default function App() {
     rootStyle.setProperty('--theme-accent', appTheme.accentColor || DEFAULT_APPEARANCE.accentColor);
     rootStyle.setProperty('--theme-accent-contrast', getReadableContrastColor(appTheme.accentColor || DEFAULT_APPEARANCE.accentColor));
     rootStyle.setProperty('--theme-border', light ? 'rgba(0, 0, 0, 0.1)' : 'rgba(255, 255, 255, 0.08)');
-  }, [siteContent]);
+  }, [siteContent, tenantResolution.isPlatformRoot]);
 
   const handleSaveGalleries = async (newGalleries: Gallery[]) => {
     const prevById = new Map(galleries.map((item) => [item.id, item]));
@@ -234,11 +320,11 @@ export default function App() {
 
     if (changedGalleries.length === 0) return;
 
-    // Only write modified/new galleries to Firestore to protect quota and avoid partial loops
+    // Only write modified/new galleries to Firestore scoped to active photographer tenant
     let savedCount = 0;
     for (const g of changedGalleries) {
       try {
-        await saveGalleryToCloud(g);
+        await saveGalleryToCloud({ ...g, photographerId: g.photographerId || activeTenantId }, activeTenantId);
         savedCount++;
       } catch (e) {
         console.error('Error saving gallery to cloud:', e);
@@ -267,7 +353,7 @@ export default function App() {
   const handleDeleteGallery = async (galleryId: string) => {
     const target = galleries.find((g) => g.id === galleryId);
     try {
-      await deleteGalleryFromCloud(galleryId);
+      await deleteGalleryFromCloud(galleryId, activeTenantId);
       const updated = galleries.filter((g) => g.id !== galleryId);
       setGalleries(updated);
       saveGalleries(updated);
@@ -306,7 +392,29 @@ export default function App() {
     setSiteContent(updated);
     saveSiteContent(updated, true);
     try {
-      await saveSiteContentToCloud(updated);
+      await saveSiteContentToCloud(updated, activeTenantId);
+
+      // Keep photographer registry in sync with CMS brand/contact updates
+      const currentTenant = photographers.find((p) => p.id === activeTenantId) || activeTenant;
+      const normalizeWa = (raw?: string) => {
+        const d = (raw || '').replace(/\D/g, '');
+        if (!d) return '';
+        return d.length === 10 ? `52${d}` : d;
+      };
+      await savePhotographerToCloud({
+        ...currentTenant,
+        brandName: updated.general?.brandName || currentTenant.brandName,
+        name: updated.biography?.photographerName || currentTenant.name,
+        email: updated.contact?.email ?? currentTenant.email ?? '',
+        phone: updated.contact?.phone ?? currentTenant.phone ?? '',
+        whatsapp: normalizeWa(updated.contact?.whatsapp || updated.contact?.phone),
+        instagramHandle: updated.contact?.instagramHandle ?? currentTenant.instagramHandle ?? '',
+        location: updated.contact?.locationTitle ?? currentTenant.location ?? '',
+        updatedAt: new Date().toISOString(),
+      }).catch((syncErr) => {
+        console.warn('No se pudo reflejar el contacto en el directorio global:', syncErr);
+      });
+
       emitCloudStatus({
         type: 'success',
         title: 'Cambios guardados en Firestore',
@@ -568,9 +676,10 @@ export default function App() {
   const handleLockAdmin = () => {
     setIsAdmin(false);
     setIsSuperAdmin(false);
-    setAdminLoggedIn(false);
+    setPreviewRootLanding(false);
+    setAdminLoggedIn(false, activeTenantId);
     setSuperAdminLoggedIn(false);
-    if (currentTab === 'admin') {
+    if (currentTab === 'admin' && !tenantResolution.isPlatformRoot) {
       replaceAppHistoryState(
         {
           lenteApp: true,
@@ -589,10 +698,17 @@ export default function App() {
   const handleAdminAuthSuccess = (superAdmin = false) => {
     setIsAdmin(true);
     setIsSuperAdmin(superAdmin);
-    setAdminLoggedIn(true);
+    setPreviewRootLanding(false);
+    setAdminLoggedIn(true, activeTenantId);
     setSuperAdminLoggedIn(superAdmin);
     setSelectedGallery(null);
     setPreviewPhotoId(null);
+
+    if (tenantResolution.isPlatformRoot) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     const nextDepth = getCurrentHistoryDepth() + 1;
     pushAppHistoryState(
       {
@@ -631,6 +747,156 @@ export default function App() {
 
   const activePreset = (siteContent?.appearance || DEFAULT_APPEARANCE).preset || 'default';
   const isLightTheme = isLightColor((siteContent?.appearance || DEFAULT_APPEARANCE).backgroundColor);
+  const tenantValidity = getPhotographerValidityStatus(activeTenant);
+
+  if (tenantResolution.isPlatformRoot) {
+    if (isSuperAdmin && !previewRootLanding) {
+      return (
+        <>
+          <RootAdminConsole
+            photographers={photographers}
+            onLockAdmin={handleLockAdmin}
+            onPreviewLanding={() => setPreviewRootLanding(true)}
+          />
+          <CloudSyncToast />
+        </>
+      );
+    }
+
+    return (
+      <>
+        <PlatformRootPage
+          photographers={photographers}
+          isSuperAdmin={isSuperAdmin}
+          onOpenSuperAdminLogin={() => setIsAdminAuthModalOpen(true)}
+          onEnterMasterConsole={() => setPreviewRootLanding(false)}
+        />
+        <AdminAuthModal
+          isOpen={isAdminAuthModalOpen}
+          onClose={() => setIsAdminAuthModalOpen(false)}
+          onSuccess={(superAdmin) => {
+            handleAdminAuthSuccess(Boolean(superAdmin));
+            setPreviewRootLanding(false);
+          }}
+          brandName="StudioPhoto"
+          tenantId={DEFAULT_TENANT_ID}
+        />
+        <CloudSyncToast />
+      </>
+    );
+  }
+
+  const founderStudio =
+    photographers.find((p) => p.id === DEFAULT_TENANT_ID || p.isDefault) ||
+    DEFAULT_PRIMARY_PHOTOGRAPHER;
+  const founderPortfolioPath = getTenantPublicUrl(founderStudio);
+
+  if (photographersSyncedFromCloud && tenantResolution.notFound && !isSuperAdmin) {
+    return (
+      <div className="min-h-screen bg-[#0c0d0e] text-zinc-200 flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-[#121316] border border-white/10 rounded-3xl p-8 text-center space-y-5 shadow-2xl">
+          <div className="w-14 h-14 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto text-xl">
+            📷
+          </div>
+          <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-amber-400">
+            StudioPhoto · Ruta no registrada
+          </p>
+          <h1 className="font-editorial text-3xl text-white">
+            Portafolio no encontrado
+          </h1>
+          <p className="text-xs text-zinc-400 leading-relaxed">
+            La dirección <code className="text-amber-300 font-mono">/{tenantResolution.requestedSlug}</code> no corresponde a ningún estudio activo en esta plataforma.
+          </p>
+          <div className="flex flex-col gap-2.5 pt-2">
+            <a
+              href="/"
+              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-xs uppercase tracking-wider transition-all"
+            >
+              Ir al Inicio de StudioPhoto
+            </a>
+            <a
+              href={founderPortfolioPath}
+              className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-200 text-xs uppercase tracking-wider transition-all border border-white/10"
+            >
+              Ver Portafolio {founderStudio.brandName}
+            </a>
+            <button
+              type="button"
+              onClick={() => setIsAdminAuthModalOpen(true)}
+              className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 text-[11px] font-mono uppercase tracking-wider"
+            >
+              Acceso Super Administrador
+            </button>
+          </div>
+        </div>
+        <AdminAuthModal
+          isOpen={isAdminAuthModalOpen}
+          onClose={() => setIsAdminAuthModalOpen(false)}
+          onSuccess={(superAdmin) => handleAdminAuthSuccess(Boolean(superAdmin))}
+          brandName="StudioPhoto"
+          tenantId={DEFAULT_TENANT_ID}
+        />
+        <CloudSyncToast />
+      </div>
+    );
+  }
+
+  if (!tenantValidity.isActive && !isSuperAdmin && !(isAdmin && currentTab === 'admin')) {
+    return (
+      <div className="min-h-screen bg-[#0c0d0e] text-zinc-200 flex items-center justify-center p-6">
+        <div className="max-w-lg w-full bg-[#121316] border border-amber-500/25 rounded-3xl p-8 text-center space-y-5 shadow-2xl">
+          <div className="w-16 h-16 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto overflow-hidden">
+            {siteContent.general?.logoIconUrl ? (
+              <img src={siteContent.general.logoIconUrl} alt={activeTenant.brandName} className="w-full h-full object-cover" />
+            ) : (
+              <span className="text-xl">⏳</span>
+            )}
+          </div>
+          <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-amber-400">
+            {tenantValidity.reason === 'paused'
+              ? 'Portafolio Pausado'
+              : tenantValidity.reason === 'not-started'
+              ? 'Próximo Lanzamiento'
+              : 'Vigencia Vencida'}
+          </p>
+          <h1 className="font-editorial text-3xl text-white">
+            {activeTenant.brandName}
+          </h1>
+          <p className="text-xs text-zinc-400 leading-relaxed">
+            {tenantValidity.reason === 'not-started'
+              ? `Este portafolio fotográfico estará habilitado a partir del ${activeTenant.validFrom}.`
+              : tenantValidity.reason === 'expired'
+              ? `La vigencia de publicación de este portafolio concluyó el ${activeTenant.validUntil}. Contacta al administrador de la plataforma para reactivarlo.`
+              : 'Este portafolio se encuentra temporalmente deshabilitado por su administrador.'}
+          </p>
+          <div className="flex flex-col sm:flex-row gap-3 pt-2 justify-center">
+            <a
+              href="/"
+              className="px-5 py-3 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-200 text-xs font-mono uppercase tracking-wider"
+            >
+              Ir al Sitio Principal
+            </a>
+            <button
+              type="button"
+              onClick={() => setIsAdminAuthModalOpen(true)}
+              className="px-5 py-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-mono uppercase tracking-wider"
+            >
+              Acceso Administrativo
+            </button>
+          </div>
+        </div>
+        <AdminAuthModal
+          isOpen={isAdminAuthModalOpen}
+          onClose={() => setIsAdminAuthModalOpen(false)}
+          onSuccess={(superAdmin) => handleAdminAuthSuccess(Boolean(superAdmin))}
+          logoUrl={siteContent.general?.logoIconUrl}
+          brandName={siteContent.general?.brandName || activeTenant.brandName}
+          tenantId={activeTenantId}
+        />
+        <CloudSyncToast />
+      </div>
+    );
+  }
 
   return (
     <ThemePresetContext.Provider value={activePreset}>
@@ -662,10 +928,16 @@ export default function App() {
             onBack={handleCloseGallery}
             favorites={favorites}
             onToggleFavorite={handleToggleFavorite}
-            brandName={siteContent.general?.brandName}
+            brandName={siteContent.general?.brandName || activeTenant.brandName}
             brandLogoUrl={siteContent.general?.logoIconUrl}
             initialPhotoId={previewPhotoId || undefined}
-            whatsappNumber={siteContent.contact?.whatsapp || siteContent.contact?.phone || '527773743420'}
+            whatsappNumber={
+              siteContent.contact?.whatsapp ||
+              siteContent.contact?.phone ||
+              activeTenant.whatsapp ||
+              activeTenant.phone ||
+              ''
+            }
             lightboxPhotoId={previewPhotoId}
             onOpenLightbox={handleOpenLightbox}
             onNavigateLightbox={handleNavigateLightbox}
@@ -687,11 +959,18 @@ export default function App() {
             {currentTab === 'biography' && (
               <BiographyPage
                 biography={siteContent.biography}
+                brandName={siteContent.general?.brandName || activeTenant.brandName}
                 onContactClick={() => handleSelectTab('contact')}
               />
             )}
 
-            {currentTab === 'contact' && <ContactPage contact={siteContent.contact} />}
+            {currentTab === 'contact' && (
+              <ContactPage
+                contact={siteContent.contact}
+                brandName={siteContent.general?.brandName || activeTenant.brandName}
+                photographerName={siteContent.biography?.photographerName || activeTenant.name}
+              />
+            )}
 
             {currentTab === 'portal' && (
               <ClientPortalPage
@@ -699,7 +978,15 @@ export default function App() {
                 onSelectGallery={handleSelectGallery}
                 favorites={favorites}
                 logoUrl={siteContent.general?.logoIconUrl}
-                brandName={siteContent.general?.brandName}
+                brandName={siteContent.general?.brandName || activeTenant.brandName}
+                whatsappNumber={
+                  siteContent.contact?.whatsapp ||
+                  siteContent.contact?.phone ||
+                  activeTenant.whatsapp ||
+                  activeTenant.phone ||
+                  ''
+                }
+                photographerName={siteContent.biography?.photographerName || activeTenant.name}
               />
             )}
 
@@ -710,6 +997,7 @@ export default function App() {
                 onSelectGallery={handleSelectGallery}
                 onUpdateUser={(updated) => setUser(updated)}
                 onLogout={handleLogout}
+                brandName={siteContent.general?.brandName || activeTenant.brandName}
               />
             )}
 
@@ -739,6 +1027,8 @@ export default function App() {
                   onSaveSiteContent={handleSaveSiteContent}
                   siteContent={siteContent}
                   isSuperAdmin={isSuperAdmin}
+                  activeTenant={activeTenant}
+                  photographers={photographers}
                 />
               ) : (
                 <div className="max-w-md mx-auto px-4 py-24 text-center space-y-5">
@@ -751,7 +1041,7 @@ export default function App() {
                   </div>
                   <h2 className="font-editorial text-3xl text-white">Acceso Restringido</h2>
                   <p className="text-xs text-zinc-400 leading-relaxed">
-                    El backend es exclusivo para el equipo de gestión de {siteContent.general?.brandName || 'Lente Abierto MX'}. Ingresa tus credenciales autorizadas para desbloquear este panel.
+                    El backend es exclusivo para el equipo de gestión de {siteContent.general?.brandName || activeTenant.brandName || 'StudioPhoto'}. Ingresa tus credenciales autorizadas para desbloquear este panel.
                   </p>
                   <button
                     onClick={() => setIsAdminAuthModalOpen(true)}
@@ -766,12 +1056,16 @@ export default function App() {
         )}
       </div>
 
-      {/* Instagram Feed Showcase (@lente.abierto.mx) */}
+      {/* Instagram Feed Showcase */}
       <div className="site-theme-scope" data-theme-light={isLightTheme ? 'true' : 'false'}>
         <InstagramFeed
           galleries={galleries}
           portraitUrl={siteContent.biography.portraitUrl}
           customPosts={siteContent.instagramPosts}
+          brandName={siteContent.general?.brandName || activeTenant.brandName}
+          instagramHandle={siteContent.contact?.instagramHandle || activeTenant.instagramHandle || ''}
+          locationTitle={siteContent.contact?.locationTitle || activeTenant.location || ''}
+          isDefaultTenant={activeTenantId === DEFAULT_TENANT_ID}
         />
       </div>
 
@@ -798,7 +1092,7 @@ export default function App() {
           handleAdminAuthSuccess(true);
         }}
         logoUrl={siteContent.general?.logoIconUrl}
-        brandName={siteContent.general?.brandName}
+        brandName={siteContent.general?.brandName || activeTenant.brandName}
       />
 
       {/* Backend Auth Modal */}
@@ -807,7 +1101,8 @@ export default function App() {
         onClose={() => setIsAdminAuthModalOpen(false)}
         onSuccess={(superAdmin) => handleAdminAuthSuccess(Boolean(superAdmin))}
         logoUrl={siteContent.general?.logoIconUrl}
-        brandName={siteContent.general?.brandName}
+        brandName={siteContent.general?.brandName || activeTenant.brandName}
+        tenantId={activeTenantId}
       />
 
       {/* Direct Shared Link PIN Unlock Modal (when opening a private gallery URL directly) */}

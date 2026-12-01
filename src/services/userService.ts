@@ -1,11 +1,19 @@
-import { UserProfile } from '../types';
+import { PhotographerTenant, UserProfile } from '../types';
 import { saveUserToCloud, deleteUserFromCloud } from './firestoreSync';
 import { emitCloudStatus, formatFirestoreErrorReason } from './cloudFeedback';
+import {
+  belongsToTenant,
+  DEFAULT_TENANT_ID,
+  getActiveTenantId,
+  getScopedStorageKey,
+  isDefaultTenant,
+} from './tenantService';
 
 const STORAGE_KEY_USERS = 'lente_abierto_users_v2';
 const STORAGE_KEY_CURRENT_USER = 'lente_abierto_current_user_v3';
 const LEGACY_STORAGE_KEY_CURRENT_USER = 'lente_abierto_current_user_v2';
 const STORAGE_KEY_ADMIN_AUTH = 'lente_abierto_admin_session_v2';
+const STORAGE_KEY_ADMIN_TENANT = 'lente_abierto_admin_tenant_v1';
 
 const STORAGE_KEY_SUPER_ADMIN_AUTH = 'lente_abierto_super_admin_session_v1';
 const LEGACY_STORAGE_KEY_ADMIN_CREDS = 'lente_abierto_admin_creds_v2';
@@ -22,20 +30,32 @@ try {
 const HIDDEN_SUPER_ADMIN_USER = 'admin';
 const HIDDEN_SUPER_ADMIN_PASS = '#M@r.830903!';
 
-export function isAdminLoggedIn(): boolean {
+export function isAdminLoggedIn(tenantId: string = getActiveTenantId()): boolean {
   try {
-    return sessionStorage.getItem(STORAGE_KEY_ADMIN_AUTH) === 'true';
+    if (sessionStorage.getItem(STORAGE_KEY_ADMIN_AUTH) !== 'true') {
+      return false;
+    }
+    if (isSuperAdminLoggedIn()) {
+      return true;
+    }
+    const storedTenant = sessionStorage.getItem(STORAGE_KEY_ADMIN_TENANT);
+    if (!storedTenant) {
+      return tenantId === DEFAULT_TENANT_ID;
+    }
+    return storedTenant === tenantId;
   } catch {
     return false;
   }
 }
 
-export function setAdminLoggedIn(status: boolean): void {
+export function setAdminLoggedIn(status: boolean, tenantId: string = getActiveTenantId()): void {
   try {
     if (status) {
       sessionStorage.setItem(STORAGE_KEY_ADMIN_AUTH, 'true');
+      sessionStorage.setItem(STORAGE_KEY_ADMIN_TENANT, tenantId || DEFAULT_TENANT_ID);
     } else {
       sessionStorage.removeItem(STORAGE_KEY_ADMIN_AUTH);
+      sessionStorage.removeItem(STORAGE_KEY_ADMIN_TENANT);
       sessionStorage.removeItem(STORAGE_KEY_SUPER_ADMIN_AUTH);
     }
   } catch (e) {
@@ -69,7 +89,8 @@ export function authenticateHiddenSuperAdmin(user: string, pass: string): boolea
 
 export function authenticateUserForBackend(
   user: string,
-  pass: string
+  pass: string,
+  tenantId: string = getActiveTenantId()
 ): { success: boolean; user?: UserProfile; isSuperAdmin?: boolean; message?: string } {
   const cleanUser = user.trim().toLowerCase();
   const cleanPass = pass.trim();
@@ -79,10 +100,11 @@ export function authenticateUserForBackend(
     return { success: true, isSuperAdmin: true };
   }
 
-  // 2. Check registered team/photographer users in getStoredUsers()
-  const users = getStoredUsers();
+  // 2. Check registered team/photographer users scoped to this photographer's tenant
+  const users = getStoredUsers(tenantId);
   const matched = users.find((u) => {
     if (u.role === 'cliente') return false;
+    if (!belongsToTenant(u.photographerId, tenantId)) return false;
     const emailMatch = u.email && u.email.trim().toLowerCase() === cleanUser;
     const nameMatch = u.name && u.name.trim().toLowerCase() === cleanUser;
     const prefixMatch =
@@ -162,24 +184,29 @@ function filterOutHiddenAdmin(list: UserProfile[]): UserProfile[] {
   });
 }
 
-export function getStoredUsers(): UserProfile[] {
+export function getStoredUsers(tenantId: string = getActiveTenantId()): UserProfile[] {
+  const key = getScopedStorageKey(STORAGE_KEY_USERS, tenantId);
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_USERS);
+    const raw = localStorage.getItem(key);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEY_USERS, JSON.stringify([DEFAULT_PHOTOGRAPHER_PROFILE]));
-      return [DEFAULT_PHOTOGRAPHER_PROFILE];
+      if (isDefaultTenant(tenantId)) {
+        localStorage.setItem(key, JSON.stringify([DEFAULT_PHOTOGRAPHER_PROFILE]));
+        return [DEFAULT_PHOTOGRAPHER_PROFILE];
+      }
+      return [];
     }
     const parsed = JSON.parse(raw);
     const cleaned = Array.isArray(parsed) ? filterOutHiddenAdmin(parsed) : [];
-    return cleaned.length > 0 ? cleaned : [DEFAULT_PHOTOGRAPHER_PROFILE];
+    if (cleaned.length > 0) return cleaned;
+    return isDefaultTenant(tenantId) ? [DEFAULT_PHOTOGRAPHER_PROFILE] : [];
   } catch {
-    return [DEFAULT_PHOTOGRAPHER_PROFILE];
+    return isDefaultTenant(tenantId) ? [DEFAULT_PHOTOGRAPHER_PROFILE] : [];
   }
 }
 
 export function getCurrentUser(): UserProfile | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_CURRENT_USER);
+    const raw = localStorage.getItem(getScopedStorageKey(STORAGE_KEY_CURRENT_USER));
     if (!raw) {
       return null;
     }
@@ -199,23 +226,47 @@ export function getCurrentUser(): UserProfile | null {
 
 export function setCurrentUser(user: UserProfile | null): void {
   try {
+    const key = getScopedStorageKey(STORAGE_KEY_CURRENT_USER);
     if (!user) {
-      localStorage.removeItem(STORAGE_KEY_CURRENT_USER);
+      localStorage.removeItem(key);
     } else {
-      localStorage.setItem(STORAGE_KEY_CURRENT_USER, JSON.stringify(user));
+      localStorage.setItem(key, JSON.stringify(user));
     }
   } catch (e) {
     console.error('Error saving current user', e);
   }
 }
 
-export function saveStoredUsers(users: UserProfile[]): void {
+export function saveStoredUsers(users: UserProfile[], tenantId: string = getActiveTenantId()): void {
   try {
     const cleaned = filterOutHiddenAdmin(users);
-    localStorage.setItem(STORAGE_KEY_USERS, JSON.stringify(cleaned));
+    localStorage.setItem(getScopedStorageKey(STORAGE_KEY_USERS, tenantId), JSON.stringify(cleaned));
   } catch (e) {
     console.error('Error saving users to storage', e);
   }
+}
+
+export function buildOwnerUserForPhotographer(
+  photographer: PhotographerTenant,
+  password: string
+): UserProfile {
+  return {
+    id: `usr-owner-${photographer.id}`,
+    photographerId: photographer.id,
+    name: photographer.name,
+    email: photographer.email,
+    role: 'fotografo',
+    password: password.trim(),
+    avatarUrl: '',
+    phone: photographer.phone || '',
+    whatsapp: photographer.whatsapp || '',
+    instagram: photographer.instagramHandle || '',
+    location: photographer.location || 'México',
+    bio: `Fotógrafo titular en ${photographer.brandName}`,
+    detailedBio: '',
+    assignedGalleries: [],
+    createdAt: photographer.createdAt || new Date().toISOString(),
+  };
 }
 
 export function addUser(data: {
@@ -232,6 +283,7 @@ export function addUser(data: {
   detailedBio?: string;
   avatarUrl?: string;
   assignedGalleries?: string[];
+  photographerId?: string;
 }): UserProfile {
   const cleanNameLower = data.name.trim().toLowerCase();
   const cleanEmailLower = data.email.trim().toLowerCase();
@@ -239,7 +291,8 @@ export function addUser(data: {
     throw new Error('Ese nombre de usuario está reservado por el sistema.');
   }
 
-  const users = getStoredUsers();
+  const targetTenantId = data.photographerId || getActiveTenantId();
+  const users = getStoredUsers(targetTenantId);
   const existing = users.find((u) => u.email.toLowerCase() === cleanEmailLower);
   if (existing) {
     throw new Error('Ya existe un usuario registrado con este correo electrónico.');
@@ -252,6 +305,7 @@ export function addUser(data: {
 
   const newUser: UserProfile = {
     id: `usr-${Date.now()}`,
+    photographerId: targetTenantId,
     name: data.name.trim(),
     email: data.email.trim(),
     role: data.role,
@@ -262,15 +316,15 @@ export function addUser(data: {
     whatsapp: data.whatsapp || '',
     instagram: data.instagram || '',
     location: data.location || 'México',
-    bio: data.bio || (data.role === 'colaborador' ? 'Colaborador técnico en Lente Abierto MX' : 'Miembro de Lente Abierto MX'),
+    bio: data.bio || (data.role === 'colaborador' ? 'Colaborador técnico de estudio' : 'Miembro del estudio'),
     detailedBio: data.detailedBio || '',
     assignedGalleries: data.assignedGalleries || [],
     createdAt: new Date().toISOString(),
   };
 
   const updated = [...users, newUser];
-  saveStoredUsers(updated);
-  saveUserToCloud(newUser)
+  saveStoredUsers(updated, targetTenantId);
+  saveUserToCloud(newUser, targetTenantId)
     .then(() => {
       emitCloudStatus({
         type: 'success',
@@ -368,9 +422,10 @@ export function loginUser(emailOrUser: string, password?: string): UserProfile {
     if (!clean.includes('@')) {
       throw new Error('Usuario no encontrado. Verifica el nombre de usuario o correo.');
     }
-    // If email not found, create a client profile
+    const tenantId = getActiveTenantId();
     const client: UserProfile = {
       id: `usr-${Date.now()}`,
+      photographerId: tenantId,
       name: emailOrUser.split('@')[0],
       email: emailOrUser.trim(),
       role: 'cliente',
@@ -379,12 +434,12 @@ export function loginUser(emailOrUser: string, password?: string): UserProfile {
       whatsapp: '+525512345678',
       instagram: '',
       location: 'México',
-      bio: 'Cliente de Lente Abierto MX',
+      bio: 'Cliente de estudio fotográfico',
       detailedBio: 'Cliente exclusivo con acceso a galerías y selección de fotografías.',
       assignedGalleries: [],
       createdAt: new Date().toISOString(),
     };
-    localStorage.setItem(STORAGE_KEY_USERS, JSON.stringify([...users, client]));
+    saveStoredUsers([...users, client], tenantId);
     setCurrentUser(client);
     return client;
   }
@@ -403,7 +458,8 @@ export function loginUser(emailOrUser: string, password?: string): UserProfile {
 }
 
 export function updateUserProfile(id: string, updates: Partial<UserProfile>): UserProfile {
-  const users = getStoredUsers();
+  const tenantId = getActiveTenantId();
+  const users = getStoredUsers(tenantId);
   const index = users.findIndex((u) => u.id === id);
   if (index === -1) {
     throw new Error('Usuario no encontrado');
@@ -415,18 +471,20 @@ export function updateUserProfile(id: string, updates: Partial<UserProfile>): Us
     throw new Error('Ese nombre o correo está reservado por el sistema.');
   }
 
-  const updated: UserProfile = { ...users[index], ...updates };
+  const updated: UserProfile = {
+    ...users[index],
+    ...updates,
+    photographerId: users[index].photographerId || updates.photographerId || tenantId,
+  };
   users[index] = updated;
-  localStorage.setItem(STORAGE_KEY_USERS, JSON.stringify(users));
+  saveStoredUsers(users, tenantId);
 
-  // If this user is currently active or has matching email, update current session too
   const current = getCurrentUser();
   if (current && (current.id === id || (current.email && updated.email && current.email.toLowerCase() === updated.email.toLowerCase()))) {
     setCurrentUser(updated);
   }
 
-  // Sync to Cloud Firestore
-  saveUserToCloud(updated)
+  saveUserToCloud(updated, updated.photographerId || tenantId)
     .then(() => {
       emitCloudStatus({
         type: 'success',
@@ -447,7 +505,7 @@ export function updateUserProfile(id: string, updates: Partial<UserProfile>): Us
 
 export function logoutUser(): void {
   try {
-    localStorage.removeItem(STORAGE_KEY_CURRENT_USER);
+    localStorage.removeItem(getScopedStorageKey(STORAGE_KEY_CURRENT_USER));
     localStorage.removeItem(LEGACY_STORAGE_KEY_CURRENT_USER);
   } catch (e) {
     console.error('Error logging out user', e);

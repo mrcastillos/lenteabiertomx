@@ -50,7 +50,7 @@ export const PinModal: React.FC<PinModalProps> = ({
   onSuccess,
   logoUrl,
   brandName,
-  whatsappNumber = '527773743420',
+  whatsappNumber = '',
 }) => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -125,7 +125,7 @@ export const PinModal: React.FC<PinModalProps> = ({
       }
       if (pin.trim() !== expectedPin.trim()) {
         setErrorField('pin');
-        setErrorMessage('El PIN de descarga es incorrecto. Solicítalo al fotógrafo @lente.abierto.mx.');
+        setErrorMessage(`El PIN de descarga es incorrecto. Solicítalo al equipo de ${brandName || 'este estudio'}.`);
         return;
       }
     }
@@ -161,13 +161,15 @@ export const PinModal: React.FC<PinModalProps> = ({
   };
 
   const hasPinRequired = expectedPin && expectedPin.trim().length > 0;
-  const rawWaDigits = (whatsappNumber || '527773743420').replace(/[^0-9]/g, '') || '527773743420';
+  const rawWaDigits = (whatsappNumber || '').replace(/[^0-9]/g, '');
   const cleanWaNumber = rawWaDigits.length === 10 ? `52${rawWaDigits}` : rawWaDigits;
   const pinRequestText =
     actionType === 'single' && photoTitle
       ? `Hola, requiero PIN para descargar la foto "${photoTitle}" de la galería: ${galleryTitle}`
       : `Hola, requiero PIN para descargar la galería: ${galleryTitle}`;
-  const whatsappPinUrl = `https://wa.me/${cleanWaNumber}?text=${encodeURIComponent(pinRequestText)}`;
+  const whatsappPinUrl = cleanWaNumber
+    ? `https://wa.me/${cleanWaNumber}?text=${encodeURIComponent(pinRequestText)}`
+    : '';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
@@ -355,19 +357,21 @@ export const PinModal: React.FC<PinModalProps> = ({
                         : 'border-amber-500/40 focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30'
                     }`}
                   />
-                  <div className="mt-2.5 pt-2 border-t border-white/5 flex items-center justify-center">
-                    <a
-                      href={whatsappPinUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-[11px] text-amber-400 hover:text-amber-300 font-medium inline-flex items-center gap-1.5 transition-colors"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <span className="underline underline-offset-2">
-                        Si no tienes PIN, solicítalo aquí
-                      </span>
-                    </a>
-                  </div>
+                  {whatsappPinUrl && (
+                    <div className="mt-2.5 pt-2 border-t border-white/5 flex items-center justify-center">
+                      <a
+                        href={whatsappPinUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[11px] text-amber-400 hover:text-amber-300 font-medium inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span className="underline underline-offset-2">
+                          Si no tienes PIN, solicítalo aquí
+                        </span>
+                      </a>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -401,7 +405,7 @@ export const PinModal: React.FC<PinModalProps> = ({
 
           <div className="mt-5 pt-4 border-t border-zinc-800 text-[11px] text-zinc-500 flex items-center justify-center gap-1.5">
             <Lock className="w-3.5 h-3.5 text-zinc-500" />
-            <span>{brandName || 'Lente Abierto MX'} © Entrega certificada y resguardada</span>
+            <span>{brandName || 'Estudio Fotográfico'} © Entrega certificada y resguardada</span>
           </div>
         </div>
       </div>

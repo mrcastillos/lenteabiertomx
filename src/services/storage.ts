@@ -8,6 +8,7 @@ import {
 } from './firestoreSync';
 import { emitCloudStatus, formatFirestoreErrorReason } from './cloudFeedback';
 import { DEFAULT_APPEARANCE } from '../utils/themePresets';
+import { getActiveTenantId, getScopedStorageKey, isDefaultTenant } from './tenantService';
 
 const STORAGE_KEY_GALLERIES = 'lente_abierto_galleries_v2';
 const STORAGE_KEY_INQUIRIES = 'lente_abierto_inquiries_v2';
@@ -18,8 +19,9 @@ const STORAGE_KEY_CLIENT_SESSION = 'lente_abierto_client_session_v1';
 const STORAGE_KEY_PENDING_DL_LOGS = 'lente_abierto_pending_dl_logs_v1';
 const STORAGE_KEY_PENDING_FAV_LOGS = 'lente_abierto_pending_fav_logs_v1';
 
-function readPendingLogs<T>(key: string): T[] {
+function readPendingLogs<T>(baseKey: string): T[] {
   try {
+    const key = getScopedStorageKey(baseKey);
     const raw = localStorage.getItem(key);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
@@ -28,8 +30,9 @@ function readPendingLogs<T>(key: string): T[] {
   }
 }
 
-function writePendingLogs<T>(key: string, items: T[]): void {
+function writePendingLogs<T>(baseKey: string, items: T[]): void {
   try {
+    const key = getScopedStorageKey(baseKey);
     if (items.length === 0) {
       localStorage.removeItem(key);
     } else {
@@ -491,23 +494,30 @@ export const INITIAL_GALLERIES: Gallery[] = [
 ];
 
 export function getStoredGalleries(): Gallery[] {
+  const key = getScopedStorageKey(STORAGE_KEY_GALLERIES);
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_GALLERIES);
+    const raw = localStorage.getItem(key);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEY_GALLERIES, JSON.stringify(INITIAL_GALLERIES));
-      return INITIAL_GALLERIES;
+      if (isDefaultTenant()) {
+        localStorage.setItem(key, JSON.stringify(INITIAL_GALLERIES));
+        return INITIAL_GALLERIES;
+      }
+      return [];
     }
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_GALLERIES;
+    if (Array.isArray(parsed)) {
+      return parsed;
+    }
+    return isDefaultTenant() ? INITIAL_GALLERIES : [];
   } catch (e) {
     console.error('Error reading galleries from storage', e);
-    return INITIAL_GALLERIES;
+    return isDefaultTenant() ? INITIAL_GALLERIES : [];
   }
 }
 
 export function saveGalleries(galleries: Gallery[]): void {
   try {
-    localStorage.setItem(STORAGE_KEY_GALLERIES, JSON.stringify(galleries));
+    localStorage.setItem(getScopedStorageKey(STORAGE_KEY_GALLERIES), JSON.stringify(galleries));
   } catch (e) {
     console.error('Error saving galleries', e);
   }
@@ -515,7 +525,7 @@ export function saveGalleries(galleries: Gallery[]): void {
 
 export function getStoredInquiries(): BookingInquiry[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_INQUIRIES);
+    const raw = localStorage.getItem(getScopedStorageKey(STORAGE_KEY_INQUIRIES));
     if (!raw) return [];
     return JSON.parse(raw);
   } catch {
@@ -525,9 +535,13 @@ export function getStoredInquiries(): BookingInquiry[] {
 
 export function saveInquiry(inquiry: BookingInquiry): void {
   try {
+    const enriched: BookingInquiry = {
+      ...inquiry,
+      photographerId: inquiry.photographerId || getActiveTenantId(),
+    };
     const current = getStoredInquiries();
-    localStorage.setItem(STORAGE_KEY_INQUIRIES, JSON.stringify([inquiry, ...current]));
-    saveInquiryToCloud(inquiry)
+    localStorage.setItem(getScopedStorageKey(STORAGE_KEY_INQUIRIES), JSON.stringify([enriched, ...current]));
+    saveInquiryToCloud(enriched)
       .then(() => {
         emitCloudStatus({
           type: 'success',
@@ -550,7 +564,7 @@ export function saveInquiry(inquiry: BookingInquiry): void {
 
 export function getFavorites(): string[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_FAVORITES);
+    const raw = localStorage.getItem(getScopedStorageKey(STORAGE_KEY_FAVORITES));
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
@@ -563,7 +577,7 @@ export function toggleFavorite(photoId: string): string[] {
     const updated = favs.includes(photoId)
       ? favs.filter((id) => id !== photoId)
       : [...favs, photoId];
-    localStorage.setItem(STORAGE_KEY_FAVORITES, JSON.stringify(updated));
+    localStorage.setItem(getScopedStorageKey(STORAGE_KEY_FAVORITES), JSON.stringify(updated));
     return updated;
   } catch {
     return [];
@@ -586,10 +600,11 @@ export const DEFAULT_CATEGORIES: string[] = [
 ];
 
 export function getStoredCategories(): string[] {
+  const key = getScopedStorageKey(STORAGE_KEY_CATEGORIES);
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_CATEGORIES);
+    const raw = localStorage.getItem(key);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEY_CATEGORIES, JSON.stringify(DEFAULT_CATEGORIES));
+      localStorage.setItem(key, JSON.stringify(DEFAULT_CATEGORIES));
       return DEFAULT_CATEGORIES;
     }
     const parsed = JSON.parse(raw);
@@ -601,7 +616,7 @@ export function getStoredCategories(): string[] {
 
 export function saveCategories(categories: string[]): void {
   try {
-    localStorage.setItem(STORAGE_KEY_CATEGORIES, JSON.stringify(categories));
+    localStorage.setItem(getScopedStorageKey(STORAGE_KEY_CATEGORIES), JSON.stringify(categories));
   } catch (e) {
     console.error('Error saving categories', e);
   }
@@ -695,23 +710,28 @@ export const DEFAULT_INSTAGRAM_POSTS: InstagramPost[] = [
 const STORAGE_KEY_INSTAGRAM_POSTS = 'lente_abierto_ig_posts_v3';
 
 export function getStoredInstagramPosts(): InstagramPost[] {
+  const key = getScopedStorageKey(STORAGE_KEY_INSTAGRAM_POSTS);
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_INSTAGRAM_POSTS);
+    const raw = localStorage.getItem(key);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEY_INSTAGRAM_POSTS, JSON.stringify(DEFAULT_INSTAGRAM_POSTS));
-      return DEFAULT_INSTAGRAM_POSTS;
+      if (isDefaultTenant()) {
+        localStorage.setItem(key, JSON.stringify(DEFAULT_INSTAGRAM_POSTS));
+        return DEFAULT_INSTAGRAM_POSTS;
+      }
+      return [];
     }
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_INSTAGRAM_POSTS;
+    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    return isDefaultTenant() ? DEFAULT_INSTAGRAM_POSTS : [];
   } catch (e) {
     console.error('Error reading instagram posts from storage', e);
-    return DEFAULT_INSTAGRAM_POSTS;
+    return isDefaultTenant() ? DEFAULT_INSTAGRAM_POSTS : [];
   }
 }
 
 export function saveInstagramPosts(posts: InstagramPost[]): void {
   try {
-    localStorage.setItem(STORAGE_KEY_INSTAGRAM_POSTS, JSON.stringify(posts));
+    localStorage.setItem(getScopedStorageKey(STORAGE_KEY_INSTAGRAM_POSTS), JSON.stringify(posts));
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('lente-abierto-ig-updated', { detail: posts }));
     }
@@ -721,17 +741,18 @@ export function saveInstagramPosts(posts: InstagramPost[]): void {
 }
 
 export function resetInstagramPosts(): InstagramPost[] {
+  const fallback = isDefaultTenant() ? DEFAULT_INSTAGRAM_POSTS : [];
   try {
-    localStorage.setItem(STORAGE_KEY_INSTAGRAM_POSTS, JSON.stringify(DEFAULT_INSTAGRAM_POSTS));
+    localStorage.setItem(getScopedStorageKey(STORAGE_KEY_INSTAGRAM_POSTS), JSON.stringify(fallback));
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
-        new CustomEvent('lente-abierto-ig-updated', { detail: DEFAULT_INSTAGRAM_POSTS })
+        new CustomEvent('lente-abierto-ig-updated', { detail: fallback })
       );
     }
   } catch (e) {
     console.error('Error resetting instagram posts', e);
   }
-  return DEFAULT_INSTAGRAM_POSTS;
+  return fallback;
 }
 
 // -------------------------------------------------------------
@@ -859,41 +880,125 @@ export const DEFAULT_SITE_CONTENT: SiteContentConfig = {
   },
 };
 
+export function createDefaultSiteContent(overrides?: {
+  brandName?: string;
+  photographerName?: string;
+  email?: string;
+  phone?: string;
+  whatsapp?: string;
+  instagramHandle?: string;
+  locationTitle?: string;
+  faviconUrl?: string;
+  logoIconUrl?: string;
+  portraitUrl?: string;
+}): SiteContentConfig {
+  const brand = overrides?.brandName?.trim() || 'Estudio Fotográfico';
+  const photographer = overrides?.photographerName?.trim() || brand;
+  const email = overrides?.email?.trim() || '';
+  const phone = overrides?.phone?.trim() || '';
+  const whatsapp = overrides?.whatsapp?.trim() || phone.replace(/\D+/g, '') || '';
+  const instagram = overrides?.instagramHandle?.trim() || '';
+  const locationTitle = overrides?.locationTitle?.trim() || 'Disponibilidad & Cobertura';
+  const faviconUrl = overrides?.faviconUrl?.trim() || '';
+  const logoIconUrl = overrides?.logoIconUrl?.trim() || '';
+  const portraitUrl = overrides?.portraitUrl?.trim() || '';
+
+  return {
+    appearance: DEFAULT_APPEARANCE,
+    general: {
+      pageTitle: `${brand} · Portafolio y Galerías Fotográficas`,
+      pageDescription: `Portafolio profesional de ${photographer}. Entrega digital privada de galerías en alta resolución.`,
+      brandName: brand,
+      brandTagline: 'Fotografía Profesional · Portafolio & Entrega Privada',
+      faviconUrl,
+      logoIconUrl,
+      footerDescription: `Portafolio digital y entrega privada de colecciones fotográficas de ${brand}.`,
+      footerSecurityText: 'Descargas seguras protegidas con PIN & Marcas de agua',
+    },
+    hero: {
+      badge: 'Colecciones & Galerías Privadas',
+      title: `Historias Visuales por ${brand}`,
+      subtitle: `Explora los álbumes y entregas exclusivas de ${brand}. Galerías digitales protegidas con marcas de agua, descargas en alta resolución y sincronización con Google Drive.`,
+      clientPortalCta: '¿Eres cliente? Accede a tu galería privada con tu PIN',
+    },
+    announcement: {
+      enabled: true,
+      badgeText: 'Agenda Abierta',
+      text: `Reserva tu próxima sesión o evento directamente con ${photographer}.`,
+    },
+    biography: {
+      photographerName: photographer,
+      tagline: 'Fotógrafo Profesional',
+      quote: 'Cada imagen conserva la emoción irrepetible de un instante auténtico.',
+      portraitUrl,
+      introParagraph: `${brand} nace con el propósito de contar historias honestas a través de la luz, la composición y la entrega digital de alta fidelidad.`,
+      detailedBio: `Soy ${photographer}. Desde este espacio comparto mis colecciones seleccionadas, entregas privadas para clientes y paquetes de servicio. Personaliza tu biografía, equipo fotográfico, costos e identidad visual directamente desde el panel de administración.`,
+      experienceYears: 'Fotografía de Autor',
+      experienceSubtitle: 'Sesiones & Cobertura de Eventos',
+      locationText: locationTitle || 'México & Destinos',
+      badges: ['Entrega Digital Privada', 'Alta Resolución', 'Galerías Protegidas'],
+      principles: DEFAULT_SITE_CONTENT.biography.principles,
+      gearSectionBadge: 'Equipo & Flujo de Trabajo',
+      gearSectionTitle: 'Calidad Técnica en Cada Entrega',
+      gearSectionSubtitle: 'Edita aquí las cámaras, lentes e iluminación que utilizas en tus producciones.',
+      gear: DEFAULT_SITE_CONTENT.biography.gear,
+      publications: [],
+    },
+    contact: {
+      title: `Agenda tu Sesión con ${photographer}`,
+      subtitle: 'Cuéntanos sobre tu evento, fecha y ciudad para enviarte una propuesta personalizada.',
+      email,
+      phone,
+      whatsapp,
+      locationTitle,
+      locationDetails: 'Atención personalizada previa cita.',
+      coverageDetails: 'Disponible para cobertura local y sesiones de destino.',
+      instagramHandle: instagram,
+      pricingTitle: 'Paquetes & Costos',
+      pricingNotice: 'Todas las colecciones incluyen galería digital privada de alta resolución y acceso personalizado con PIN.',
+      pricingPackages: DEFAULT_SITE_CONTENT.contact.pricingPackages,
+    },
+  };
+}
+
 export function getStoredSiteContent(): SiteContentConfig {
+  const key = getScopedStorageKey(STORAGE_KEY_SITE_CONTENT);
+  const fallback = isDefaultTenant() ? DEFAULT_SITE_CONTENT : createDefaultSiteContent();
   try {
     const raw =
-      localStorage.getItem(STORAGE_KEY_SITE_CONTENT) ||
-      localStorage.getItem('lente_abierto_site_content_v1');
+      localStorage.getItem(key) ||
+      (isDefaultTenant() ? localStorage.getItem('lente_abierto_site_content_v1') : null);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEY_SITE_CONTENT, JSON.stringify(DEFAULT_SITE_CONTENT));
-      return DEFAULT_SITE_CONTENT;
+      localStorage.setItem(key, JSON.stringify(fallback));
+      return fallback;
     }
     const parsed = JSON.parse(raw);
     return {
-      ...DEFAULT_SITE_CONTENT,
+      ...fallback,
       ...parsed,
       appearance: { ...DEFAULT_APPEARANCE, ...(parsed.appearance || {}) },
-      general: { ...DEFAULT_SITE_CONTENT.general, ...(parsed.general || {}) },
-      hero: { ...DEFAULT_SITE_CONTENT.hero, ...(parsed.hero || {}) },
-      announcement: { ...DEFAULT_SITE_CONTENT.announcement, ...(parsed.announcement || {}) },
-      biography: { ...DEFAULT_SITE_CONTENT.biography, ...(parsed.biography || {}) },
+      general: { ...fallback.general, ...(parsed.general || {}) },
+      hero: { ...fallback.hero, ...(parsed.hero || {}) },
+      announcement: { ...fallback.announcement, ...(parsed.announcement || {}) },
+      biography: { ...fallback.biography, ...(parsed.biography || {}) },
       contact: {
-        ...DEFAULT_SITE_CONTENT.contact,
+        ...fallback.contact,
         ...(parsed.contact || {}),
         pricingPackages: Array.isArray(parsed.contact?.pricingPackages)
           ? parsed.contact.pricingPackages
-          : DEFAULT_SITE_CONTENT.contact.pricingPackages,
+          : fallback.contact.pricingPackages,
       },
     };
   } catch (e) {
     console.error('Error reading site content from storage', e);
-    return DEFAULT_SITE_CONTENT;
+    return fallback;
   }
 }
 
 export function saveSiteContent(content: SiteContentConfig, skipCloudSync = false): void {
   try {
-    localStorage.setItem(STORAGE_KEY_SITE_CONTENT, JSON.stringify(content));
+    const key = getScopedStorageKey(STORAGE_KEY_SITE_CONTENT);
+    localStorage.setItem(key, JSON.stringify(content));
     if (!skipCloudSync) {
       saveSiteContentToCloud(content)
         .then(() => {
@@ -919,10 +1024,11 @@ export function saveSiteContent(content: SiteContentConfig, skipCloudSync = fals
 }
 
 export function resetSiteContent(skipCloudSync = false): SiteContentConfig {
+  const fallback = isDefaultTenant() ? DEFAULT_SITE_CONTENT : createDefaultSiteContent();
   try {
-    localStorage.setItem(STORAGE_KEY_SITE_CONTENT, JSON.stringify(DEFAULT_SITE_CONTENT));
+    localStorage.setItem(getScopedStorageKey(STORAGE_KEY_SITE_CONTENT), JSON.stringify(fallback));
     if (!skipCloudSync) {
-      saveSiteContentToCloud(DEFAULT_SITE_CONTENT)
+      saveSiteContentToCloud(fallback)
         .then(() => {
           emitCloudStatus({
             type: 'success',
@@ -942,12 +1048,12 @@ export function resetSiteContent(skipCloudSync = false): SiteContentConfig {
   } catch (e) {
     console.error('Error resetting site content', e);
   }
-  return DEFAULT_SITE_CONTENT;
+  return fallback;
 }
 
 export function getStoredDownloadLogs(): DownloadLog[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_DOWNLOAD_LOGS);
+    const raw = localStorage.getItem(getScopedStorageKey(STORAGE_KEY_DOWNLOAD_LOGS));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -976,13 +1082,14 @@ export function recordDownloadLog(
 
   const newLog: DownloadLog = {
     ...logData,
+    photographerId: logData.photographerId || getActiveTenantId(),
     id: `dl-${nowMs}-${Math.random().toString(36).substring(2, 7)}`,
     timestamp: new Date(nowMs).toISOString(),
   };
 
   const updated = [newLog, ...current];
   try {
-    localStorage.setItem(STORAGE_KEY_DOWNLOAD_LOGS, JSON.stringify(updated.slice(0, 500)));
+    localStorage.setItem(getScopedStorageKey(STORAGE_KEY_DOWNLOAD_LOGS), JSON.stringify(updated.slice(0, 500)));
     saveDownloadLogToCloud(newLog)
       .then(() => {
         emitCloudStatus({
@@ -1011,7 +1118,7 @@ export function recordDownloadLog(
 
 export function clearDownloadLogs(): void {
   try {
-    localStorage.removeItem(STORAGE_KEY_DOWNLOAD_LOGS);
+    localStorage.removeItem(getScopedStorageKey(STORAGE_KEY_DOWNLOAD_LOGS));
   } catch (e) {
     console.error('Error clearing download logs', e);
   }
@@ -1031,7 +1138,6 @@ export function setClientSessionInfo(info: { name: string; email: string; phone?
   try {
     const json = JSON.stringify(info);
     sessionStorage.setItem(STORAGE_KEY_CLIENT_SESSION, json);
-    // Remove from localStorage so closing page/browser requires re-entering as requested
     localStorage.removeItem(STORAGE_KEY_CLIENT_SESSION);
   } catch (e) {
     console.error('Error saving client session info', e);
@@ -1056,7 +1162,7 @@ export function setGalleryPinVerifiedInSession(galleryId: string): void {
 
 export function getStoredFavoriteLogs(): FavoriteLog[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_FAVORITE_LOGS);
+    const raw = localStorage.getItem(getScopedStorageKey(STORAGE_KEY_FAVORITE_LOGS));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -1070,7 +1176,6 @@ export function recordFavoriteLog(
   logData: Omit<FavoriteLog, 'id' | 'timestamp'>
 ): FavoriteLog {
   const current = getStoredFavoriteLogs();
-  // Avoid duplicate favorite from same email and photoId
   const exists = current.find(
     (f) => f.photoId === logData.photoId && f.userEmail.toLowerCase() === logData.userEmail.toLowerCase()
   );
@@ -1078,13 +1183,14 @@ export function recordFavoriteLog(
 
   const newLog: FavoriteLog = {
     ...logData,
+    photographerId: logData.photographerId || getActiveTenantId(),
     id: `fav-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
     timestamp: new Date().toISOString(),
   };
 
   const updated = [newLog, ...current];
   try {
-    localStorage.setItem(STORAGE_KEY_FAVORITE_LOGS, JSON.stringify(updated.slice(0, 1000)));
+    localStorage.setItem(getScopedStorageKey(STORAGE_KEY_FAVORITE_LOGS), JSON.stringify(updated.slice(0, 1000)));
     saveFavoriteLogToCloud(newLog)
       .then(() => {
         emitCloudStatus({
@@ -1120,9 +1226,8 @@ export function removeFavoriteLog(photoId: string, userEmail?: string): void {
         : f.photoId === photoId
     );
     const updated = current.filter((f) => !toRemove.includes(f));
-    localStorage.setItem(STORAGE_KEY_FAVORITE_LOGS, JSON.stringify(updated));
+    localStorage.setItem(getScopedStorageKey(STORAGE_KEY_FAVORITE_LOGS), JSON.stringify(updated));
 
-    // Also remove from pending queue if it hadn't uploaded yet
     const removedIds = new Set(toRemove.map((i) => i.id));
     const pendingFav = readPendingLogs<FavoriteLog>(STORAGE_KEY_PENDING_FAV_LOGS);
     if (pendingFav.length > 0) {
@@ -1151,7 +1256,7 @@ export function removeFavoriteLog(photoId: string, userEmail?: string): void {
 
 export function clearFavoriteLogs(): void {
   try {
-    localStorage.removeItem(STORAGE_KEY_FAVORITE_LOGS);
+    localStorage.removeItem(getScopedStorageKey(STORAGE_KEY_FAVORITE_LOGS));
   } catch (e) {
     console.error('Error clearing favorite logs', e);
   }

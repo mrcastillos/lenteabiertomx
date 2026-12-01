@@ -7,26 +7,40 @@ import { ThemedCameraIcon, ThemedVignetteDivider, CameraIconVariant } from './Th
 interface BiographyPageProps {
   onContactClick: () => void;
   biography?: SiteContentConfig['biography'];
+  brandName?: string;
 }
 
 export const BiographyPage: React.FC<BiographyPageProps> = ({
   onContactClick,
   biography = DEFAULT_SITE_CONTENT.biography,
+  brandName = 'Estudio Fotográfico',
 }) => {
   const bio = biography || DEFAULT_SITE_CONTENT.biography;
+  const hasPortrait = Boolean(bio.portraitUrl && bio.portraitUrl.trim());
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-8 py-14 sm:py-20 text-zinc-200">
       {/* Hero Section */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center mb-24">
         <div className="lg:col-span-5 relative">
-          <div className="relative aspect-[3/4] rounded-2xl overflow-hidden border border-white/10 shadow-2xl">
-            <img
-              src={bio.portraitUrl || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=1200&q=85'}
-              alt={`${bio.photographerName} - Lente Abierto MX`}
-              className="w-full h-full object-cover object-top"
-              draggable={false}
-            />
+          <div className="relative aspect-[3/4] rounded-2xl overflow-hidden border border-white/10 shadow-2xl bg-[#121316]">
+            {hasPortrait ? (
+              <img
+                src={bio.portraitUrl}
+                alt={`${bio.photographerName} - ${brandName}`}
+                className="w-full h-full object-cover object-top"
+                draggable={false}
+              />
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-gradient-to-b from-[#17191e] to-[#0c0d0e]">
+                <div className="w-24 h-24 rounded-full border border-amber-500/30 bg-amber-500/10 flex items-center justify-center mb-4">
+                  <ThemedCameraIcon variant="camera" size={40} className="text-amber-400" />
+                </div>
+                <span className="font-editorial text-5xl text-amber-400/90 uppercase">
+                  {(bio.photographerName || brandName).charAt(0)}
+                </span>
+              </div>
+            )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
             <div className="absolute bottom-6 left-6 right-6 text-center">
               <p className="font-editorial text-2xl text-white font-medium">{bio.photographerName}</p>
@@ -97,7 +111,7 @@ export const BiographyPage: React.FC<BiographyPageProps> = ({
               Principios Inviolables de Fotografía
             </h2>
             <p className="text-xs sm:text-sm text-zinc-400">
-              El estándar estético y ético que define cada captura en Lente Abierto MX.
+              El estándar estético y ético que define cada captura en {brandName}.
             </p>
           </div>
 

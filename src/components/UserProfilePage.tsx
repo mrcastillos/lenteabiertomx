@@ -12,7 +12,6 @@ import {
   Upload,
   Image as ImageIcon,
   Trash2,
-  RefreshCw,
 } from 'lucide-react';
 import { UserProfile, Gallery } from '../types';
 import { updateUserProfile } from '../services/userService';
@@ -23,6 +22,7 @@ interface UserProfilePageProps {
   onSelectGallery: (gallery: Gallery) => void;
   onUpdateUser: (updated: UserProfile) => void;
   onLogout: () => void;
+  brandName?: string;
 }
 
 export const UserProfilePage: React.FC<UserProfilePageProps> = ({
@@ -31,6 +31,7 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
   onSelectGallery,
   onUpdateUser,
   onLogout,
+  brandName = 'este estudio',
 }) => {
   const [isEditing, setIsEditing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -108,11 +109,17 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 pb-8 border-b border-white/5">
           <div className="flex items-center gap-5">
             <div className="relative">
-              <img
-                src={user.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80'}
-                alt={user.name}
-                className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover ring-2 ring-amber-400/40 shadow-xl"
-              />
+              {user.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt={user.name}
+                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover ring-2 ring-amber-400/40 shadow-xl"
+                />
+              ) : (
+                <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-amber-500/15 text-amber-300 ring-2 ring-amber-400/40 shadow-xl flex items-center justify-center font-editorial text-3xl">
+                  {(user.name.charAt(0) || 'U').toUpperCase()}
+                </div>
+              )}
               <span className="absolute bottom-0 right-0 p-1.5 rounded-full bg-amber-500 text-black text-[10px] font-bold shadow">
                 <Shield className="w-3 h-3" />
               </span>
@@ -128,7 +135,7 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
                 </span>
               </div>
               <p className="text-xs sm:text-sm text-zinc-400 font-light mt-1 max-w-lg">
-                {user.bio || 'Miembro de la plataforma Lente Abierto MX'}
+                {user.bio || `Miembro de ${brandName}`}
               </p>
               <div className="flex items-center gap-3 text-xs text-zinc-500 mt-2 font-mono">
                 <span>ID: {user.id}</span>
@@ -173,7 +180,7 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
             </span>
             <div className="flex items-center gap-2 text-zinc-300 font-medium">
               <Phone className="w-3.5 h-3.5 text-emerald-400" />
-              <span>{user.phone || '+52 777 374 3420'}</span>
+              <span>{user.phone || 'Sin registrar'}</span>
             </div>
           </div>
 
@@ -183,7 +190,7 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
             </span>
             <div className="flex items-center gap-2 text-zinc-300 font-medium">
               <MapPin className="w-3.5 h-3.5 text-amber-400" />
-              <span>{user.location || 'Cuernavaca, Morelos / CDMX'}</span>
+              <span>{user.location || 'México'}</span>
             </div>
           </div>
 
@@ -193,14 +200,18 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
             </span>
             <div className="flex items-center gap-2 text-zinc-300 font-medium">
               <Instagram className="w-3.5 h-3.5 text-rose-400" />
-              <a
-                href="https://instagram.com/lente.abierto.mx"
-                target="_blank"
-                rel="noreferrer"
-                className="hover:underline hover:text-amber-300"
-              >
-                {user.instagram || '@lente.abierto.mx'}
-              </a>
+              {user.instagram ? (
+                <a
+                  href={`https://instagram.com/${user.instagram.replace(/^@/, '')}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:underline hover:text-amber-300"
+                >
+                  {user.instagram}
+                </a>
+              ) : (
+                <span className="text-zinc-500">Sin Instagram</span>
+              )}
             </div>
           </div>
         </div>
@@ -270,20 +281,6 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
                   >
                     <Upload className="w-3.5 h-3.5" />
                     <span>Subir desde mi Equipo</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const defaultPic =
-                        'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=600&q=80';
-                      setAvatarPreview(defaultPic);
-                      setFormData((p) => ({ ...p, avatarUrl: defaultPic }));
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white border border-white/10 text-xs flex items-center gap-1.5 transition-colors"
-                  >
-                    <RefreshCw className="w-3 h-3 text-amber-400" />
-                    <span>Restablecer Retrato Oficial</span>
                   </button>
 
                   {avatarPreview && (
@@ -429,7 +426,7 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
           </h2>
           <div className="text-zinc-300 font-light leading-relaxed text-sm space-y-4 whitespace-pre-line">
             {user.detailedBio ||
-              'Director fotográfico de Lente Abierto MX. Especialista en captura de alta gama con luz natural, bodas de destino en México y proyectos editoriales.'}
+              `Perfil profesional de ${user.name} en ${brandName}.`}
           </div>
         </div>
 
@@ -484,7 +481,7 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
             <h3 className="font-editorial text-2xl text-white">Galerías Asignadas / Colecciones</h3>
             <p className="text-xs text-zinc-400">
               {user.role === 'fotografo' || user.role === 'admin'
-                ? 'Acceso de creador a todas las galerías de Lente Abierto MX'
+                ? `Acceso de creador a todas las galerías de ${brandName}`
                 : 'Tus galerías privadas activas'}
             </p>
           </div>

@@ -1,11 +1,40 @@
 {
   "entities": {
-    "Gallery": {
-      "title": "Gallery",
-      "description": "A photo collection or client event gallery",
+    "Photographer": {
+      "title": "Photographer",
+      "description": "Independent photographer studio tenant with routing slug, Google Drive credentials, and subscription validity dates",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_@.\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 200 },
+        "reportEmail": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 60 },
+        "whatsapp": { "type": "string", "maxLength": 60 },
+        "instagramHandle": { "type": "string", "maxLength": 120 },
+        "location": { "type": "string", "maxLength": 200 },
+        "active": { "type": "boolean" },
+        "isDefault": { "type": "boolean" },
+        "validFrom": { "type": "string", "maxLength": 40 },
+        "validUntil": { "type": "string", "maxLength": 40 },
+        "customDomain": { "type": "string", "maxLength": 250 },
+        "driveScriptUrl": { "type": "string", "maxLength": 1000 },
+        "driveApiKey": { "type": "string", "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "slug", "name", "brandName", "email", "active"]
+    },
+    "Gallery": {
+      "title": "Gallery",
+      "description": "A photo collection or client event gallery scoped to a photographer tenant",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_@.\\-]+$" },
+        "photographerId": { "type": "string", "maxLength": 128 },
         "title": { "type": "string", "minLength": 1, "maxLength": 300 },
         "slug": { "type": "string", "maxLength": 300 },
         "clientName": { "type": "string", "maxLength": 200 },
@@ -31,10 +60,11 @@
     },
     "SiteContent": {
       "title": "SiteContent",
-      "description": "Global CMS content and theme appearance for Lente Abierto MX",
+      "description": "Per-photographer CMS content and theme appearance",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "maxLength": 64 },
+        "id": { "type": "string", "maxLength": 128 },
+        "photographerId": { "type": "string", "maxLength": 128 },
         "galleriesInitialized": { "type": "boolean" },
         "appearance": { "type": "object" },
         "general": { "type": "object" },
@@ -54,6 +84,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_@.\\-]+$" },
+        "photographerId": { "type": "string", "maxLength": 128 },
         "clientName": { "type": "string", "minLength": 1, "maxLength": 200 },
         "email": { "type": "string", "minLength": 5, "maxLength": 200 },
         "phone": { "type": "string", "maxLength": 20 },
@@ -73,6 +104,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_@.\\-]+$" },
+        "photographerId": { "type": "string", "maxLength": 128 },
         "galleryId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "galleryTitle": { "type": "string", "maxLength": 300 },
         "photoId": { "type": "string", "maxLength": 200 },
@@ -93,6 +125,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_@.\\-]+$" },
+        "photographerId": { "type": "string", "maxLength": 128 },
         "galleryId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "galleryTitle": { "type": "string", "maxLength": 300 },
         "photoId": { "type": "string", "minLength": 1, "maxLength": 200 },
@@ -112,6 +145,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_@.\\-]+$" },
+        "photographerId": { "type": "string", "maxLength": 128 },
         "name": { "type": "string", "minLength": 1, "maxLength": 200 },
         "email": { "type": "string", "minLength": 1, "maxLength": 200 },
         "role": { "type": "string", "enum": ["fotografo", "cliente", "admin", "colaborador", "asistente", "editor"] },
@@ -135,13 +169,17 @@
     }
   },
   "firestore": {
+    "/photographers/{photographerId}": {
+      "schema": "Photographer",
+      "description": "Directory of photographer studio tenants with validity dates and Drive keys"
+    },
     "/galleries/{galleryId}": {
       "schema": "Gallery",
       "description": "Public and private photographic collections"
     },
     "/siteConfig/{configId}": {
       "schema": "SiteContent",
-      "description": "Site configuration, theme, bio, notifications state, and contact info"
+      "description": "Per-photographer site configuration, theme, bio, notifications state, and contact info"
     },
     "/inquiries/{inquiryId}": {
       "schema": "Inquiry",

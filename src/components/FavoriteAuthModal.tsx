@@ -7,6 +7,7 @@ interface FavoriteAuthModalProps {
   onClose: () => void;
   onSuccess: (clientInfo: { name: string; email: string; phone?: string }) => void;
   galleryTitle?: string;
+  photographerLabel?: string;
 }
 
 export const FavoriteAuthModal: React.FC<FavoriteAuthModalProps> = ({
@@ -14,6 +15,7 @@ export const FavoriteAuthModal: React.FC<FavoriteAuthModalProps> = ({
   onClose,
   onSuccess,
   galleryTitle = 'la galería',
+  photographerLabel = 'el fotógrafo del estudio',
 }) => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -96,7 +98,7 @@ export const FavoriteAuthModal: React.FC<FavoriteAuthModalProps> = ({
         </h3>
 
         <p className="text-xs text-center text-zinc-400 leading-relaxed mb-6 font-light">
-          Identifícate para que <span className="text-zinc-200 font-medium">Martín Castillo (@lente.abierto.mx)</span> reciba la selección de tus fotos preferidas de <span className="text-zinc-200 font-medium">"{galleryTitle}"</span> para tu álbum físico, impresiones o retoque.
+          Identifícate para que <span className="text-zinc-200 font-medium">{photographerLabel}</span> reciba la selección de tus fotos preferidas de <span className="text-zinc-200 font-medium">"{galleryTitle}"</span> para tu álbum físico, impresiones o retoque.
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-4">
