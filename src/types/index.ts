@@ -192,6 +192,34 @@ export interface AdminNotificationsState {
   readIds: string[];
 }
 
+export interface PlatformPlanConfig {
+  id: 'mensual' | 'trimestral' | 'semestral' | 'anual';
+  name: string;
+  basePrice: number;
+  monthsCount: number;
+  periodLabel: string;
+  summary: string;
+  highlight?: boolean;
+  features: string[];
+}
+
+export interface PlatformDiscountConfig {
+  enabled: boolean;
+  percentage: number;
+  validUntil: string; // YYYY-MM-DD or '' for open-ended
+  badgeLabel?: string;
+}
+
+export interface PlatformPricingConfig {
+  currency: string;
+  sectionEyebrow: string;
+  sectionTitle: string;
+  sectionSubtitle: string;
+  discount: PlatformDiscountConfig;
+  plans: PlatformPlanConfig[];
+  updatedAt?: string;
+}
+
 export interface SiteContentConfig {
   id?: string;
   photographerId?: string;
@@ -252,6 +280,7 @@ export interface SiteContentConfig {
   };
   instagramPosts?: InstagramPost[];
   adminNotifications?: AdminNotificationsState;
+  platformPricing?: PlatformPricingConfig;
 }
 
 export interface DownloadLog {

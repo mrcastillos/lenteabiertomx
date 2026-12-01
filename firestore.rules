@@ -107,12 +107,32 @@ service cloud.firestore {
         );
     }
 
+    // Helper: Validate Global Platform Pricing & Discount config object
+    function isValidPlatformPricing(data) {
+      return !('platformPricing' in data) ||
+        data.platformPricing == null ||
+        (
+          data.platformPricing is map &&
+          data.platformPricing.keys().hasOnly([
+            'currency', 'sectionEyebrow', 'sectionTitle', 'sectionSubtitle',
+            'discount', 'plans', 'updatedAt'
+          ]) &&
+          isOptionalString(data.platformPricing, 'currency', 12) &&
+          isOptionalString(data.platformPricing, 'sectionEyebrow', 200) &&
+          isOptionalString(data.platformPricing, 'sectionTitle', 250) &&
+          isOptionalString(data.platformPricing, 'sectionSubtitle', 600) &&
+          isOptionalString(data.platformPricing, 'updatedAt', 64) &&
+          (!('discount' in data.platformPricing) || data.platformPricing.discount == null || data.platformPricing.discount is map) &&
+          (!('plans' in data.platformPricing) || (data.platformPricing.plans is list && data.platformPricing.plans.size() <= 10))
+        );
+    }
+
     // Helper: Validate SiteConfig payload structure and bounds (per tenant)
     function isValidSiteConfig(data, configId) {
       return data.keys().hasOnly([
           'id', 'photographerId', 'galleriesInitialized', 'appearance', 'general', 'hero',
           'announcement', 'biography', 'contact', 'instagramPosts',
-          'adminNotifications', 'updatedAt'
+          'adminNotifications', 'platformPricing', 'updatedAt'
         ]) &&
         (!('id' in data) || data.id == configId) &&
         isOptionalString(data, 'photographerId', 128) &&
@@ -125,7 +145,8 @@ service cloud.firestore {
         (!('contact' in data) || data.contact == null || data.contact is map) &&
         isOptionalList(data, 'instagramPosts', 50) &&
         isOptionalString(data, 'updatedAt', 64) &&
-        isValidAdminNotifications(data);
+        isValidAdminNotifications(data) &&
+        isValidPlatformPricing(data);
     }
 
     // Helper: Validate UserProfile payload and block reserved visible admin IDs/names

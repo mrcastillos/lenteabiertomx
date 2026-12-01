@@ -21,6 +21,7 @@ import {
   UserProfile,
   AdminNotificationsState,
   PhotographerTenant,
+  PlatformPricingConfig,
 } from '../types';
 import {
   INITIAL_GALLERIES,
@@ -40,6 +41,12 @@ import {
   getSiteConfigDocId,
   saveStoredPhotographers,
 } from './tenantService';
+import {
+  DEFAULT_PLATFORM_PRICING_CONFIG,
+  PLATFORM_PRICING_DOC_ID,
+  normalizePlatformPricingConfig,
+  saveStoredPlatformPricing,
+} from './platformPricingService';
 
 export enum OperationType {
   CREATE = 'create',
@@ -665,6 +672,87 @@ export async function saveAdminNotificationsStateToCloud(
     await setDoc(doc(db, 'siteConfig', docId), payload, { merge: true });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+// ----------------------------------------------------------------------
+// GLOBAL PLATFORM PRICING & LAUNCH DISCOUNTS (ROOT LANDING)
+// ----------------------------------------------------------------------
+
+export function subscribeToPlatformPricing(
+  onUpdate: (pricing: PlatformPricingConfig) => void
+) {
+  if (!db) return () => {};
+
+  const docRef = doc(db, 'siteConfig', PLATFORM_PRICING_DOC_ID);
+  return onSnapshot(
+    docRef,
+    async (docSnap) => {
+      if (!docSnap.exists()) {
+        if (docSnap.metadata.fromCache) return;
+        const seeded = normalizePlatformPricingConfig(DEFAULT_PLATFORM_PRICING_CONFIG);
+        try {
+          await setDoc(
+            docRef,
+            sanitizePayload({
+              id: PLATFORM_PRICING_DOC_ID,
+              photographerId: '__platform__',
+              platformPricing: {
+                ...seeded,
+                updatedAt: new Date().toISOString(),
+              },
+              updatedAt: new Date().toISOString(),
+            }),
+            { merge: true }
+          );
+        } catch (err) {
+          console.warn('Error auto-seeding platform pricing:', err);
+        }
+        saveStoredPlatformPricing(seeded);
+        onUpdate(seeded);
+        return;
+      }
+
+      const raw = docSnap.data() as { platformPricing?: Partial<PlatformPricingConfig> };
+      const normalized = normalizePlatformPricingConfig(raw?.platformPricing);
+      saveStoredPlatformPricing(normalized);
+      onUpdate(normalized);
+    },
+    (err) => {
+      console.warn('Platform pricing cloud sync error:', err);
+    }
+  );
+}
+
+export async function savePlatformPricingToCloud(
+  pricing: PlatformPricingConfig
+): Promise<PlatformPricingConfig> {
+  const normalized = normalizePlatformPricingConfig({
+    ...pricing,
+    updatedAt: new Date().toISOString(),
+  });
+  saveStoredPlatformPricing(normalized);
+
+  if (!db) return normalized;
+  const path = `siteConfig/${PLATFORM_PRICING_DOC_ID}`;
+  try {
+    const now = new Date().toISOString();
+    const payload = sanitizePayload({
+      id: PLATFORM_PRICING_DOC_ID,
+      photographerId: '__platform__',
+      platformPricing: {
+        ...normalized,
+        updatedAt: now,
+      },
+      updatedAt: now,
+    });
+    await setDoc(doc(db, 'siteConfig', PLATFORM_PRICING_DOC_ID), payload, {
+      merge: true,
+    });
+    return { ...normalized, updatedAt: now };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+    return normalized;
   }
 }
 

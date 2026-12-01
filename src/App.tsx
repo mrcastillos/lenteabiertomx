@@ -21,6 +21,7 @@ import {
   SiteContentConfig,
   FavoriteLog,
   PhotographerTenant,
+  PlatformPricingConfig,
 } from './types';
 import {
   getStoredGalleries,
@@ -56,7 +57,10 @@ import {
   subscribeToUsers,
   subscribeToFavoriteLogs,
   subscribeToPhotographers,
+  subscribeToPlatformPricing,
+  savePlatformPricingToCloud,
 } from './services/firestoreSync';
+import { getStoredPlatformPricing } from './services/platformPricingService';
 import {
   DEFAULT_PRIMARY_PHOTOGRAPHER,
   DEFAULT_TENANT_ID,
@@ -111,6 +115,9 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState<boolean>(() => isAdminLoggedIn(activeTenantId));
   const [isSuperAdmin, setIsSuperAdmin] = useState<boolean>(() => isSuperAdminLoggedIn());
   const [siteContent, setSiteContent] = useState<SiteContentConfig>(() => getStoredSiteContent());
+  const [platformPricing, setPlatformPricing] = useState<PlatformPricingConfig>(() =>
+    getStoredPlatformPricing()
+  );
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isAdminAuthModalOpen, setIsAdminAuthModalOpen] = useState(false);
   const [previewRootLanding, setPreviewRootLanding] = useState(false);
@@ -260,6 +267,17 @@ export default function App() {
     tenantResolution.isManualPage,
     tenantResolution.notFound,
   ]);
+
+  // Subscribe to global platform pricing & discount configuration on root `/`
+  useEffect(() => {
+    if (!tenantResolution.isPlatformRoot) return;
+    const unsubPricing = subscribeToPlatformPricing((cloudPricing) => {
+      setPlatformPricing(cloudPricing);
+    });
+    return () => {
+      unsubPricing();
+    };
+  }, [tenantResolution.isPlatformRoot]);
 
   // Dynamically update document title, meta description, and favicon from CMS, Platform Root, or Manual
   useEffect(() => {
@@ -795,6 +813,16 @@ export default function App() {
         <>
           <RootAdminConsole
             photographers={photographers}
+            platformPricing={platformPricing}
+            onSavePlatformPricing={async (nextPricing) => {
+              const saved = await savePlatformPricingToCloud(nextPricing);
+              setPlatformPricing(saved);
+              emitCloudStatus({
+                type: 'success',
+                title: 'Planes y descuentos actualizados',
+                message: 'Los nuevos precios ya están visibles en studiophotomx.vercel.app.',
+              });
+            }}
             onLockAdmin={handleLockAdmin}
             onPreviewLanding={() => setPreviewRootLanding(true)}
           />
@@ -807,6 +835,7 @@ export default function App() {
       <>
         <PlatformRootPage
           photographers={photographers}
+          platformPricing={platformPricing}
           isSuperAdmin={isSuperAdmin}
           onOpenSuperAdminLogin={() => setIsAdminAuthModalOpen(true)}
           onEnterMasterConsole={() => setPreviewRootLanding(false)}

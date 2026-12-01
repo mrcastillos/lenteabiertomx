@@ -74,6 +74,7 @@
         "contact": { "type": "object" },
         "instagramPosts": { "type": "array", "maxItems": 50 },
         "adminNotifications": { "type": "object" },
+        "platformPricing": { "type": "object" },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id"]

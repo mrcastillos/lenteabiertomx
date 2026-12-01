@@ -17,11 +17,13 @@ import {
   BookOpen,
   Copy,
   Check,
+  Tag,
 } from 'lucide-react';
 import {
   BookingInquiry,
   Gallery,
   PhotographerTenant,
+  PlatformPricingConfig,
   SiteContentConfig,
 } from '../types';
 import {
@@ -47,19 +49,24 @@ import {
 import { createDefaultSiteContent, DEFAULT_SITE_CONTENT, saveGalleries, saveSiteContent } from '../services/storage';
 import { emitCloudStatus, formatFirestoreErrorReason } from '../services/cloudFeedback';
 import { PhotographerManager, PhotographerPrefillRequest } from './PhotographerManager';
+import { PlatformPricingManager } from './PlatformPricingManager';
 import { AdminPanel } from './AdminPanel';
 import { ThemedCameraIcon } from './ThemedCameraIcon';
 
 interface RootAdminConsoleProps {
   photographers: PhotographerTenant[];
+  platformPricing: PlatformPricingConfig;
+  onSavePlatformPricing: (nextPricing: PlatformPricingConfig) => Promise<void>;
   onLockAdmin: () => void;
   onPreviewLanding: () => void;
 }
 
-type RootTab = 'spaces' | 'studioEditor' | 'leads' | 'database';
+type RootTab = 'spaces' | 'pricing' | 'studioEditor' | 'leads' | 'database';
 
 export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
   photographers,
+  platformPricing,
+  onSavePlatformPricing,
   onLockAdmin,
   onPreviewLanding,
 }) => {
@@ -357,6 +364,19 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
 
           <button
             type="button"
+            onClick={() => setActiveTab('pricing')}
+            className={`px-4 py-2 rounded-xl text-xs uppercase font-mono tracking-wider flex items-center gap-2 transition-all shrink-0 ${
+              activeTab === 'pricing'
+                ? 'bg-amber-500 text-black font-semibold'
+                : 'bg-white/5 text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Tag className="w-3.5 h-3.5" />
+            <span>Planes y Descuentos</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab('studioEditor')}
             className={`px-4 py-2 rounded-xl text-xs uppercase font-mono tracking-wider flex items-center gap-2 transition-all shrink-0 ${
               activeTab === 'studioEditor'
@@ -408,6 +428,14 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
             }}
             prefillRequest={prefillFromLead}
             onClearPrefill={() => setPrefillFromLead(null)}
+          />
+        )}
+
+        {/* TAB: GLOBAL PRICING & PROMOTIONAL DISCOUNTS */}
+        {activeTab === 'pricing' && (
+          <PlatformPricingManager
+            pricing={platformPricing}
+            onSavePricing={onSavePlatformPricing}
           />
         )}
 

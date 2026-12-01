@@ -9,7 +9,12 @@ import {
   LayoutDashboard,
   Check,
 } from 'lucide-react';
-import { BookingInquiry, PhotographerTenant } from '../types';
+import {
+  BookingInquiry,
+  PhotographerTenant,
+  PlatformPlanConfig,
+  PlatformPricingConfig,
+} from '../types';
 import {
   DEFAULT_TENANT_ID,
   PLATFORM_INQUIRIES_TENANT_ID,
@@ -17,90 +22,19 @@ import {
   getTenantPublicUrl,
   sanitizePhotographerSlug,
 } from '../services/tenantService';
+import {
+  computeEffectivePlanPricing,
+  getEffectiveDiscountStatus,
+} from '../services/platformPricingService';
 import { saveInquiryToCloud } from '../services/firestoreSync';
 import { emitCloudStatus, formatFirestoreErrorReason } from '../services/cloudFeedback';
 import { ThemedCameraIcon } from './ThemedCameraIcon';
 import heroShowcaseImg from '../assets/images/studiophoto_hero_showcase_1796144348060.jpg';
 import galleryPreviewImg from '../assets/images/studiophoto_gallery_preview_1796144348179.jpg';
 
-interface StudioPlan {
-  id: 'mensual' | 'trimestral' | 'semestral' | 'anual';
-  name: string;
-  priceFormatted: string;
-  periodLabel: string;
-  monthlyEquivalent: string;
-  savingsLabel: string;
-  summary: string;
-  highlight?: boolean;
-  features: string[];
-}
-
-const STUDIO_PLANS: StudioPlan[] = [
-  {
-    id: 'mensual',
-    name: 'Mensual',
-    priceFormatted: '$299',
-    periodLabel: 'por mes',
-    monthlyEquivalent: '$299 MXN / mes',
-    savingsLabel: 'Sin plazo forzoso',
-    summary: 'Ideal para probar la plataforma o cubrir entregas de un mes específico.',
-    features: [
-      'Ruta propia studiophotomx.vercel.app/tu-estudio',
-      'Galerías ilimitadas con tu Google Drive',
-      'Portal de clientes con PIN de apertura y descarga',
-      'Logo, favicon, perfil y WhatsApp independientes',
-    ],
-  },
-  {
-    id: 'trimestral',
-    name: 'Trimestral',
-    priceFormatted: '$799',
-    periodLabel: 'cada 3 meses',
-    monthlyEquivalent: '$266 MXN / mes',
-    savingsLabel: 'Ahorras 11% ($98 MXN)',
-    summary: 'Pensado para temporada de bodas, XV años y sesiones de estudio.',
-    features: [
-      'Todo lo del plan Mensual sin comisiones por venta',
-      'Descargas individuales y en .ZIP en alta resolución',
-      'Selección de favoritas con registro de clientes',
-      'Exportador de portafolio PDF con código QR',
-    ],
-  },
-  {
-    id: 'semestral',
-    name: 'Semestral',
-    priceFormatted: '$1,490',
-    periodLabel: 'cada 6 meses',
-    monthlyEquivalent: '$248 MXN / mes',
-    savingsLabel: 'Más elegido · Ahorras 17%',
-    summary: 'El equilibrio perfecto para estudios con flujo constante de clientes.',
-    highlight: true,
-    features: [
-      'Todo lo del plan Trimestral con ahorro de $304 MXN',
-      'CMS completo: colores, temas, biografía y paquetes',
-      'Marcas de agua personalizadas por galería',
-      'Soporte prioritario por WhatsApp en tu activación',
-    ],
-  },
-  {
-    id: 'anual',
-    name: 'Anual',
-    priceFormatted: '$2,690',
-    periodLabel: 'al año',
-    monthlyEquivalent: '$224 MXN / mes',
-    savingsLabel: 'Ahorras 25% · 3 meses gratis',
-    summary: 'Máximo ahorro anual para consolidar tu marca fotográfica todo el año.',
-    features: [
-      'Todo lo del plan Semestral con ahorro de $898 MXN',
-      'Conexión opcional de dominio propio (.com / .mx)',
-      'Configuración asistida inicial de Google Drive y marca',
-      'Acceso anticipado a nuevas mejoras de la plataforma',
-    ],
-  },
-];
-
 interface PlatformRootPageProps {
   photographers: PhotographerTenant[];
+  platformPricing: PlatformPricingConfig;
   isSuperAdmin: boolean;
   onOpenSuperAdminLogin: () => void;
   onEnterMasterConsole: () => void;
@@ -108,11 +42,21 @@ interface PlatformRootPageProps {
 
 export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
   photographers,
+  platformPricing,
   isSuperAdmin,
   onOpenSuperAdminLogin,
   onEnterMasterConsole,
 }) => {
-  const [selectedPlanId, setSelectedPlanId] = useState<StudioPlan['id']>('semestral');
+  const plans = platformPricing.plans;
+  const currency = platformPricing.currency || 'MXN';
+  const discountStatus = getEffectiveDiscountStatus(platformPricing.discount);
+  const monthlyPlan = plans.find((p) => p.id === 'mensual') || plans[0];
+  const monthlyBasePrice = monthlyPlan ? monthlyPlan.basePrice : 299;
+
+  const defaultSelectedId =
+    plans.find((p) => p.highlight)?.id || plans[2]?.id || plans[0]?.id || 'semestral';
+  const [selectedPlanId, setSelectedPlanId] =
+    useState<PlatformPlanConfig['id']>(defaultSelectedId);
   const [form, setForm] = useState({
     name: '',
     brandName: '',
@@ -128,10 +72,14 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const lastSubmittedAtRef = useRef<number>(0);
 
-  const selectedPlan =
-    STUDIO_PLANS.find((p) => p.id === selectedPlanId) || STUDIO_PLANS[2];
+  const selectedPlan = plans.find((p) => p.id === selectedPlanId) || plans[0];
+  const selectedPlanComputed = computeEffectivePlanPricing(
+    selectedPlan,
+    platformPricing,
+    monthlyBasePrice
+  );
 
-  const handleChoosePlan = (plan: StudioPlan) => {
+  const handleChoosePlan = (plan: PlatformPlanConfig) => {
     setSelectedPlanId(plan.id);
     setSubmitted(false);
     const el = document.getElementById('adquiere');
@@ -187,18 +135,32 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
     }
     lastSubmittedAtRef.current = now;
 
+    const promoTag = discountStatus.isActive
+      ? `${discountStatus.percentage}% OFF${
+          discountStatus.validUntilLabel ? ` hasta ${discountStatus.validUntilLabel}` : ''
+        }`
+      : '';
+    const serviceSummary = `Plan ${selectedPlan.name} (${selectedPlanComputed.finalFormatted} ${currency}) · ${cleanBrand} (/${cleanSlug || 'estudio'})`;
+    const budgetSummary = discountStatus.isActive
+      ? `${selectedPlan.name} · ${selectedPlanComputed.finalFormatted} ${currency} (${promoTag})`
+      : `${selectedPlan.name} · ${selectedPlanComputed.finalFormatted} ${currency}`;
+
     const inquiry: BookingInquiry = {
       id: `lead-${now}`,
       photographerId: PLATFORM_INQUIRIES_TENANT_ID,
       clientName: cleanName,
       email: cleanEmail,
       phone: cleanPhone,
-      serviceType: `Plan ${selectedPlan.name} (${selectedPlan.priceFormatted} MXN ${selectedPlan.periodLabel}) · ${cleanBrand} (/${cleanSlug || 'estudio'})`,
+      serviceType: serviceSummary.slice(0, 148),
       location: form.location.trim(),
-      budgetRange: `${selectedPlan.name} · ${selectedPlan.priceFormatted} MXN`,
+      budgetRange: budgetSummary.slice(0, 148),
       message:
         cleanMessage ||
-        `Solicitud de espacio independiente en studiophotomx.vercel.app/${cleanSlug} con Plan ${selectedPlan.name} (${selectedPlan.priceFormatted} MXN ${selectedPlan.periodLabel}).`,
+        `Solicitud de espacio independiente en studiophotomx.vercel.app/${cleanSlug} con Plan ${selectedPlan.name} (${selectedPlanComputed.finalFormatted} ${currency} ${selectedPlan.periodLabel}${
+          discountStatus.isActive
+            ? `, ${promoTag}, precio regular ${selectedPlanComputed.regularFormatted} ${currency}`
+            : ''
+        }).`,
       createdAt: new Date(now).toISOString(),
       status: 'nuevo',
     };
@@ -425,26 +387,58 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
           </div>
         </section>
 
-        {/* Planes y Costos en México */}
+        {/* Planes y Costos */}
         <section id="planes" className="border-t border-white/5 py-16 sm:py-24">
           <div className="max-w-7xl mx-auto px-4 sm:px-8 space-y-12">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-white/5 pb-6">
               <div className="space-y-2 max-w-2xl">
                 <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-amber-400">
-                  Planes y precios en México (MXN)
+                  {discountStatus.isActive
+                    ? `${discountStatus.badgeLabel} · ${discountStatus.percentage}% de descuento${
+                        discountStatus.validUntilLabel
+                          ? ` hasta el ${discountStatus.validUntilLabel}`
+                          : ''
+                      }`
+                    : platformPricing.sectionEyebrow}
                 </p>
                 <h2 className="font-editorial text-3xl sm:text-4xl text-white font-normal text-balance">
-                  Elige la vigencia ideal para tu estudio fotográfico
+                  {platformPricing.sectionTitle}
                 </h2>
               </div>
               <p className="text-xs text-zinc-400 max-w-md leading-relaxed">
-                Sin comisiones por descarga ni costos ocultos por almacenamiento: conecta tu propio Google Drive y paga únicamente tu espacio activo.
+                {discountStatus.isActive ? (
+                  <>
+                    Activa tu estudio con{' '}
+                    <strong className="text-white font-medium">
+                      {discountStatus.percentage}% de descuento
+                    </strong>{' '}
+                    en cualquier vigencia
+                    {discountStatus.validUntilLabel ? (
+                      <>
+                        {' '}
+                        contratando antes del{' '}
+                        <strong className="text-amber-300 font-medium">
+                          {discountStatus.validUntilLabel}
+                        </strong>
+                      </>
+                    ) : null}
+                    . Sin comisiones por descarga ni costos por almacenamiento.
+                  </>
+                ) : (
+                  platformPricing.sectionSubtitle
+                )}
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 items-stretch">
-              {STUDIO_PLANS.map((plan) => {
+              {plans.map((plan) => {
                 const isSelected = selectedPlanId === plan.id;
+                const computed = computeEffectivePlanPricing(
+                  plan,
+                  platformPricing,
+                  monthlyBasePrice
+                );
+
                 return (
                   <div
                     key={plan.id}
@@ -458,10 +452,12 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                       <div className="space-y-1.5">
                         <p
                           className={`text-[11px] font-mono tracking-wider ${
-                            plan.highlight ? 'text-amber-400' : 'text-zinc-400'
+                            plan.highlight || computed.discountActive
+                              ? 'text-amber-400'
+                              : 'text-zinc-400'
                           }`}
                         >
-                          {plan.savingsLabel}
+                          {computed.savingsLabel}
                         </p>
                         <h3 className="font-editorial text-2xl text-white font-medium">
                           {plan.name}
@@ -469,16 +465,30 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                       </div>
 
                       <div className="pb-5 border-b border-white/5">
+                        {computed.discountActive && (
+                          <div className="flex items-center gap-2 text-xs font-mono text-zinc-500 tabular-nums mb-1">
+                            <span className="line-through">
+                              {computed.regularFormatted} {currency}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-amber-400">
+                              {computed.discountPercent}% OFF
+                              {discountStatus.validUntilLabel
+                                ? ` hasta ${discountStatus.validUntilLabel}`
+                                : ''}
+                            </span>
+                          </div>
+                        )}
                         <div className="flex items-baseline gap-2">
                           <span className="font-editorial text-4xl text-white tabular-nums">
-                            {plan.priceFormatted}
+                            {computed.finalFormatted}
                           </span>
                           <span className="text-xs text-zinc-400 font-mono">
-                            MXN · {plan.periodLabel}
+                            {currency} · {plan.periodLabel}
                           </span>
                         </div>
                         <p className="text-[11px] text-amber-400/90 font-mono tabular-nums mt-1">
-                          Equivalente a {plan.monthlyEquivalent}
+                          Equivalente a {computed.monthlyEquivalentFormatted}
                         </p>
                       </div>
 
@@ -642,11 +652,22 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
 
                       <div>
                         <label className="block text-[11px] uppercase tracking-wider text-zinc-400 mb-2">
-                          Plan de Vigencia Seleccionado *
+                          {discountStatus.isActive
+                            ? `Plan Seleccionado (${discountStatus.percentage}% OFF${
+                                discountStatus.validUntilLabel
+                                  ? ` hasta ${discountStatus.validUntilLabel}`
+                                  : ''
+                              }) *`
+                            : 'Plan de Vigencia Seleccionado *'}
                         </label>
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                          {STUDIO_PLANS.map((plan) => {
+                          {plans.map((plan) => {
                             const active = selectedPlanId === plan.id;
+                            const computed = computeEffectivePlanPricing(
+                              plan,
+                              platformPricing,
+                              monthlyBasePrice
+                            );
                             return (
                               <button
                                 key={plan.id}
@@ -661,8 +682,13 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                                 <span className="text-[11px] font-medium block truncate">
                                   {plan.name}
                                 </span>
+                                {computed.discountActive && (
+                                  <span className="text-[10px] font-mono text-zinc-500 line-through tabular-nums block">
+                                    {computed.regularFormatted}
+                                  </span>
+                                )}
                                 <span className="text-xs font-mono text-amber-400 tabular-nums">
-                                  {plan.priceFormatted} MXN
+                                  {computed.finalFormatted} {currency}
                                 </span>
                               </button>
                             );
