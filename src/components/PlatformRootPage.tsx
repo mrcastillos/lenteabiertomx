@@ -7,6 +7,7 @@ import {
   AlertCircle,
   Send,
   LayoutDashboard,
+  Check,
 } from 'lucide-react';
 import { BookingInquiry, PhotographerTenant } from '../types';
 import {
@@ -22,6 +23,82 @@ import { ThemedCameraIcon } from './ThemedCameraIcon';
 import heroShowcaseImg from '../assets/images/studiophoto_hero_showcase_1796144348060.jpg';
 import galleryPreviewImg from '../assets/images/studiophoto_gallery_preview_1796144348179.jpg';
 
+interface StudioPlan {
+  id: 'mensual' | 'trimestral' | 'semestral' | 'anual';
+  name: string;
+  priceFormatted: string;
+  periodLabel: string;
+  monthlyEquivalent: string;
+  savingsLabel: string;
+  summary: string;
+  highlight?: boolean;
+  features: string[];
+}
+
+const STUDIO_PLANS: StudioPlan[] = [
+  {
+    id: 'mensual',
+    name: 'Mensual',
+    priceFormatted: '$299',
+    periodLabel: 'por mes',
+    monthlyEquivalent: '$299 MXN / mes',
+    savingsLabel: 'Sin plazo forzoso',
+    summary: 'Ideal para probar la plataforma o cubrir entregas de un mes específico.',
+    features: [
+      'Ruta propia studiophotomx.vercel.app/tu-estudio',
+      'Galerías ilimitadas con tu Google Drive',
+      'Portal de clientes con PIN de apertura y descarga',
+      'Logo, favicon, perfil y WhatsApp independientes',
+    ],
+  },
+  {
+    id: 'trimestral',
+    name: 'Trimestral',
+    priceFormatted: '$799',
+    periodLabel: 'cada 3 meses',
+    monthlyEquivalent: '$266 MXN / mes',
+    savingsLabel: 'Ahorras 11% ($98 MXN)',
+    summary: 'Pensado para temporada de bodas, XV años y sesiones de estudio.',
+    features: [
+      'Todo lo del plan Mensual sin comisiones por venta',
+      'Descargas individuales y en .ZIP en alta resolución',
+      'Selección de favoritas con registro de clientes',
+      'Exportador de portafolio PDF con código QR',
+    ],
+  },
+  {
+    id: 'semestral',
+    name: 'Semestral',
+    priceFormatted: '$1,490',
+    periodLabel: 'cada 6 meses',
+    monthlyEquivalent: '$248 MXN / mes',
+    savingsLabel: 'Más elegido · Ahorras 17%',
+    summary: 'El equilibrio perfecto para estudios con flujo constante de clientes.',
+    highlight: true,
+    features: [
+      'Todo lo del plan Trimestral con ahorro de $304 MXN',
+      'CMS completo: colores, temas, biografía y paquetes',
+      'Marcas de agua personalizadas por galería',
+      'Soporte prioritario por WhatsApp en tu activación',
+    ],
+  },
+  {
+    id: 'anual',
+    name: 'Anual',
+    priceFormatted: '$2,690',
+    periodLabel: 'al año',
+    monthlyEquivalent: '$224 MXN / mes',
+    savingsLabel: 'Ahorras 25% · 3 meses gratis',
+    summary: 'Máximo ahorro anual para consolidar tu marca fotográfica todo el año.',
+    features: [
+      'Todo lo del plan Semestral con ahorro de $898 MXN',
+      'Conexión opcional de dominio propio (.com / .mx)',
+      'Configuración asistida inicial de Google Drive y marca',
+      'Acceso anticipado a nuevas mejoras de la plataforma',
+    ],
+  },
+];
+
 interface PlatformRootPageProps {
   photographers: PhotographerTenant[];
   isSuperAdmin: boolean;
@@ -35,6 +112,7 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
   onOpenSuperAdminLogin,
   onEnterMasterConsole,
 }) => {
+  const [selectedPlanId, setSelectedPlanId] = useState<StudioPlan['id']>('semestral');
   const [form, setForm] = useState({
     name: '',
     brandName: '',
@@ -49,6 +127,18 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
   const [submitted, setSubmitted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const lastSubmittedAtRef = useRef<number>(0);
+
+  const selectedPlan =
+    STUDIO_PLANS.find((p) => p.id === selectedPlanId) || STUDIO_PLANS[2];
+
+  const handleChoosePlan = (plan: StudioPlan) => {
+    setSelectedPlanId(plan.id);
+    setSubmitted(false);
+    const el = document.getElementById('adquiere');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   const activeStudios = photographers.filter((p) => getPhotographerValidityStatus(p).isActive);
   const founderStudio =
@@ -99,12 +189,12 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
       clientName: cleanName,
       email: cleanEmail,
       phone: cleanPhone,
-      serviceType: `Nuevo Espacio: ${cleanBrand} (/${cleanSlug || 'estudio'})`,
+      serviceType: `Plan ${selectedPlan.name} (${selectedPlan.priceFormatted} MXN ${selectedPlan.periodLabel}) · ${cleanBrand} (/${cleanSlug || 'estudio'})`,
       location: form.location.trim(),
-      budgetRange: cleanSlug ? `/${cleanSlug}` : '',
+      budgetRange: `${selectedPlan.name} · ${selectedPlan.priceFormatted} MXN`,
       message:
         cleanMessage ||
-        `Solicitud de activación de espacio independiente para ${cleanBrand} en studiophotomx.vercel.app/${cleanSlug}`,
+        `Solicitud de espacio independiente en studiophotomx.vercel.app/${cleanSlug} con Plan ${selectedPlan.name} (${selectedPlan.priceFormatted} MXN ${selectedPlan.periodLabel}).`,
       createdAt: new Date(now).toISOString(),
       status: 'nuevo',
     };
@@ -131,29 +221,27 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
     <div className="min-h-screen bg-[#0c0d0e] text-[#e6e8eb] font-sans flex flex-col">
       {/* 3-Zone Editorial Header */}
       <header className="sticky top-0 z-40 bg-[#0c0d0e]/95 backdrop-blur-xl border-b border-white/5">
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 h-18 sm:h-20 flex items-center justify-between gap-4">
-          <a href="/" className="flex items-center gap-3 text-left shrink-0">
-            <div className="w-9 h-9 rounded-full border border-amber-400/35 flex items-center justify-center bg-amber-400/10">
-              <ThemedCameraIcon variant="camera" size={18} className="text-amber-400" />
+        <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 sm:h-20 flex items-center justify-between gap-8">
+          <a href="/" className="flex items-center gap-3 text-left whitespace-nowrap shrink-0">
+            <div className="w-8 h-8 rounded-full border border-amber-400/35 flex items-center justify-center bg-amber-400/10">
+              <ThemedCameraIcon variant="camera" size={16} className="text-amber-400" />
             </div>
-            <div>
-              <span className="font-editorial text-xl sm:text-2xl tracking-[0.18em] font-medium text-white uppercase block leading-none">
-                StudioPhoto
-              </span>
-              <span className="text-[9px] tracking-[0.22em] text-zinc-400 uppercase mt-1 block">
-                Plataforma de Portafolios
-              </span>
-            </div>
+            <span className="font-editorial text-xl sm:text-2xl tracking-[0.16em] font-medium text-white uppercase">
+              StudioPhoto
+            </span>
           </a>
 
-          <nav className="hidden md:flex items-center gap-8 text-xs uppercase tracking-[0.18em] text-zinc-400">
-            <a href="#que-es" className="hover:text-white transition-colors">
+          <nav className="hidden md:flex items-center gap-7 text-xs uppercase tracking-[0.16em] text-zinc-400">
+            <a href="#que-es" className="hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0">
               Qué es
             </a>
-            <a href="#estudios" className="hover:text-white transition-colors">
+            <a href="#planes" className="hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0">
+              Planes
+            </a>
+            <a href="#estudios" className="hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0">
               Estudios
             </a>
-            <a href="#adquiere" className="hover:text-amber-400 transition-colors">
+            <a href="#adquiere" className="hover:text-amber-400 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0">
               Adquiere tu espacio
             </a>
           </nav>
@@ -163,7 +251,7 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
               <button
                 type="button"
                 onClick={onEnterMasterConsole}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors shadow-lg shadow-amber-500/15"
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors shadow-lg shadow-amber-500/15 whitespace-nowrap shrink-0"
               >
                 <LayoutDashboard className="w-3.5 h-3.5" />
                 <span>Panel General</span>
@@ -172,7 +260,7 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
               <button
                 type="button"
                 onClick={onOpenSuperAdminLogin}
-                className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 hover:text-white text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors"
+                className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 hover:text-white text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
               >
                 <Lock className="w-3.5 h-3.5 text-amber-400" />
                 <span>Acceso Admin</span>
@@ -324,11 +412,100 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                       Control de Vigencia y Panel
                     </h3>
                     <p className="text-xs text-zinc-400 font-light leading-relaxed">
-                      Acceso administrativo independiente para subir galerías, revisar cotizaciones, descargas en ZIP y reportes diurnos por correo.
+                      Acceso administrativo independiente para subir galerías, revisar cotizaciones, descargas en ZIP y control de favoritas en tiempo real.
                     </p>
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Planes y Costos en México */}
+        <section id="planes" className="border-t border-white/5 py-16 sm:py-24">
+          <div className="max-w-7xl mx-auto px-4 sm:px-8 space-y-12">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-white/5 pb-6">
+              <div className="space-y-2 max-w-2xl">
+                <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-amber-400">
+                  Planes y precios en México (MXN)
+                </p>
+                <h2 className="font-editorial text-3xl sm:text-4xl text-white font-normal text-balance">
+                  Elige la vigencia ideal para tu estudio fotográfico
+                </h2>
+              </div>
+              <p className="text-xs text-zinc-400 max-w-md leading-relaxed">
+                Sin comisiones por descarga ni costos ocultos por almacenamiento: conecta tu propio Google Drive y paga únicamente tu espacio activo.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 items-stretch">
+              {STUDIO_PLANS.map((plan) => {
+                const isSelected = selectedPlanId === plan.id;
+                return (
+                  <div
+                    key={plan.id}
+                    className={`rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6 border transition-colors ${
+                      plan.highlight
+                        ? 'bg-[#15171c] border-amber-500/45'
+                        : 'bg-[#121316] border-white/10 hover:border-white/20'
+                    }`}
+                  >
+                    <div className="space-y-5">
+                      <div className="space-y-1.5">
+                        <p
+                          className={`text-[11px] font-mono tracking-wider ${
+                            plan.highlight ? 'text-amber-400' : 'text-zinc-400'
+                          }`}
+                        >
+                          {plan.savingsLabel}
+                        </p>
+                        <h3 className="font-editorial text-2xl text-white font-medium">
+                          {plan.name}
+                        </h3>
+                      </div>
+
+                      <div className="pb-5 border-b border-white/5">
+                        <div className="flex items-baseline gap-2">
+                          <span className="font-editorial text-4xl text-white tabular-nums">
+                            {plan.priceFormatted}
+                          </span>
+                          <span className="text-xs text-zinc-400 font-mono">
+                            MXN · {plan.periodLabel}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-amber-400/90 font-mono tabular-nums mt-1">
+                          Equivalente a {plan.monthlyEquivalent}
+                        </p>
+                      </div>
+
+                      <p className="text-xs text-zinc-400 font-light leading-relaxed">
+                        {plan.summary}
+                      </p>
+
+                      <ul className="space-y-2.5 text-xs text-zinc-300">
+                        {plan.features.map((feat) => (
+                          <li key={feat} className="flex items-start gap-2.5">
+                            <Check className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                            <span className="font-light leading-relaxed">{feat}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleChoosePlan(plan)}
+                      className={`w-full py-3 px-4 rounded-xl text-xs font-semibold uppercase tracking-wider transition-colors whitespace-nowrap ${
+                        plan.highlight || isSelected
+                          ? 'bg-amber-500 hover:bg-amber-400 text-black shadow-lg shadow-amber-500/15'
+                          : 'bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200'
+                      }`}
+                    >
+                      {isSelected ? `Plan ${plan.name} seleccionado` : `Elegir Plan ${plan.name}`}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </section>
@@ -458,6 +635,36 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                       <h3 className="font-editorial text-2xl text-white font-medium mb-1">
                         Adquiere tu Espacio en StudioPhoto
                       </h3>
+
+                      <div>
+                        <label className="block text-[11px] uppercase tracking-wider text-zinc-400 mb-2">
+                          Plan de Vigencia Seleccionado *
+                        </label>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {STUDIO_PLANS.map((plan) => {
+                            const active = selectedPlanId === plan.id;
+                            return (
+                              <button
+                                key={plan.id}
+                                type="button"
+                                onClick={() => setSelectedPlanId(plan.id)}
+                                className={`px-3 py-2.5 rounded-xl border text-left transition-colors ${
+                                  active
+                                    ? 'bg-amber-500/15 border-amber-500/60 text-white'
+                                    : 'bg-[#181a1f] border-zinc-800 text-zinc-400 hover:border-zinc-600'
+                                }`}
+                              >
+                                <span className="text-[11px] font-medium block truncate">
+                                  {plan.name}
+                                </span>
+                                <span className="text-xs font-mono text-amber-400 tabular-nums">
+                                  {plan.priceFormatted} MXN
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>

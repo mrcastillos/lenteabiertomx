@@ -1,18 +1,18 @@
 # StudioPhoto · Plataforma Multi-Fotógrafo de Portafolios, Galerías & Entrega Privada
 
-[![Vercel Deployment](https://img.shields.io/badge/Deploy-Vercel-black?style=for-the-badge&logo=vercel)](https://studiophoto.vercel.app)
+[![Vercel Deployment](https://img.shields.io/badge/Deploy-Vercel-black?style=for-the-badge&logo=vercel)](https://studiophotomx.vercel.app)
 [![React 19](https://img.shields.io/badge/React-19.0-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.x-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
 [![Firebase Firestore](https://img.shields.io/badge/Cloud_Firestore-Sync-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)](https://firebase.google.com/)
 [![Instagram](https://img.shields.io/badge/@lente.abierto.mx-E4405F?style=for-the-badge&logo=instagram&logoColor=white)](https://instagram.com/lente.abierto.mx)
 
-Plataforma editorial multi-fotógrafo en **[https://studiophoto.vercel.app](https://studiophoto.vercel.app)** diseñada originalmente para **Lente Abierto MX** (`@lente.abierto.mx`, dirigida por **Martín Castillo**) y escalada para alojar múltiples fotógrafos y estudios independientes bajo rutas limpias (`studiophoto.vercel.app/martin`, `studiophoto.vercel.app/rafael`, `studiophoto.vercel.app/lenteabiertomx`).
+Plataforma editorial multi-fotógrafo en **[https://studiophotomx.vercel.app](https://studiophotomx.vercel.app)** diseñada originalmente para **Lente Abierto MX** (`@lente.abierto.mx`, dirigida por **Martín Castillo**) y escalada para alojar múltiples fotógrafos y estudios independientes bajo rutas limpias (`studiophotomx.vercel.app/martin`, `studiophotomx.vercel.app/rafael`, `studiophotomx.vercel.app/lenteabiertomx`).
 
-Con una arquitectura moderna, limpia y 100% responsiva (móvil, tablet y escritorio), cada fotógrafo dispone de su propio espacio aislado con sincronización en tiempo real en **Firebase Cloud Firestore**, credenciales propias de **Google Drive** (API Key o Apps Script), fechas de vigencia (`validFrom` / `validUntil`), enlaces compartibles por colección y fotografía, reportes diurnos automáticos por correo, portafolio PDF descargable con código QR, marcas de agua dinámicas y un CMS completo personalizable desde el navegador.
+Con una arquitectura moderna, limpia y 100% responsiva (móvil, tablet y escritorio), cada fotógrafo dispone de su propio espacio aislado con sincronización en tiempo real en **Firebase Cloud Firestore**, credenciales propias de **Google Drive** (API Key o Apps Script), fechas de vigencia (`validFrom` / `validUntil`), enlaces compartibles por colección y fotografía, portafolio PDF descargable con código QR, marcas de agua dinámicas y un CMS completo personalizable desde el navegador.
 
-🌐 **Plataforma en Producción:** [https://studiophoto.vercel.app](https://studiophoto.vercel.app)  
-📸 **Estudio Fundador:** [https://studiophoto.vercel.app/lenteabiertomx](https://studiophoto.vercel.app/lenteabiertomx) (`/` por defecto)  
+🌐 **Plataforma en Producción:** [https://studiophotomx.vercel.app](https://studiophotomx.vercel.app)  
+📸 **Estudio Fundador:** [https://studiophotomx.vercel.app/lenteabiertomx](https://studiophotomx.vercel.app/lenteabiertomx)  
 📞 **Contacto Directo:** +52 777 374 3420 · `casm830903@gmail.com`
 
 ---
@@ -60,17 +60,16 @@ Toda la plataforma opera sincronizada en tiempo real con **Firebase Cloud Firest
 
 | Colección Firestore | Función |
 | :--- | :--- |
-| `photographers` | Directorio maestro multi-fotógrafo: nombre, marca, ruta URL (`slug`), dominio propio opcional, fechas de vigencia (`validFrom`, `validUntil`), interruptor `active`, correo de reportes y credenciales de Google Drive (`driveApiKey` / `driveScriptUrl`). |
+| `photographers` | Directorio maestro multi-fotógrafo: nombre, marca, ruta URL (`slug`), dominio propio opcional, fechas de vigencia (`validFrom`, `validUntil`), interruptor `active`, contacto independiente y credenciales de Google Drive (`driveApiKey` / `driveScriptUrl`). |
 | `galleries` | Colecciones fotográficas aisladas por `photographerId`, orden manual (`displayOrder`), metadatos, URLs de portada/fotos, marcas de agua, PINs, `viewsCount` y fecha de expiración (`expiresAt`). |
 | `siteConfig` (`main` o `<photographerId>`) | Configuración individual del CMS por estudio: logotipo, favicon, SEO, textos del footer, biografía, principios, equipo técnico, Instagram, contacto, costos, tema visual y estado de notificaciones `adminNotifications`. |
 | `users` | Cuentas registradas por estudio (`photographerId`): fotógrafo titular, colaboradores, editores, asistentes y clientes. |
-| `inquiries` | Bandeja de cotizaciones enviadas desde Contacto, filtradas por `photographerId`. |
+| `inquiries` | Bandeja de cotizaciones enviadas desde Contacto, filtradas por `photographerId` (y solicitudes de espacio en `__platform__`). |
 | `downloadLogs` | Auditoría en tiempo real de descargas individuales y `.ZIP` por estudio (`photographerId`). |
 | `favoriteLogs` | Registro en vivo de fotografías marcadas como favoritas ❤️ por estudio (`photographerId`). |
 
 ### Reglas de Seguridad (`firestore.rules`), Esquema (`firebase-blueprint.json`) y Anti-Spam
-- **Arquitectura Multi-Fotógrafo sin Pérdida de Datos:** La raíz `/` y `/lenteabiertomx` conservan automáticamente todas las colecciones históricas y `siteConfig/main` de Lente Abierto MX. Cada nuevo fotógrafo dado de alta desde **Super Admin → Fotógrafos y Sitios** obtiene su propio sitio en `studiophoto.vercel.app/<slug>` completamente aislado y con vigencia programable.
-- **Reportes Diurnos Anti-Spam (9 AM, 11 AM, 1 PM, 3 PM, 5 PM, 7 PM y 9 PM CDMX):** `/api/activity-digest` agrupa la actividad por estudio activo y envía un resumen individual al correo de cada fotógrafo **únicamente si existen nuevas descargas o favoritos**: a las **9:00 AM** consolida la actividad nocturna (**21:00–09:00**), y a las **11:00, 13:00, 15:00, 17:00, 19:00 y 21:00** reporta cada bloque de 2 horas durante el día. Sin actividad nueva, no se envía ningún correo.
+- **Arquitectura Multi-Fotógrafo sin Pérdida de Datos:** La raíz `/` aloja la portada de StudioPhoto y el Panel Maestro del Super Administrador, mientras `/lenteabiertomx` conserva automáticamente todas las colecciones históricas y `siteConfig/main` de Lente Abierto MX. Cada nuevo fotógrafo dado de alta desde el Panel Maestro obtiene su propio sitio en `studiophotomx.vercel.app/<slug>` completamente aislado y con vigencia programable.
 - **Listas Blancas Estrictas (`keys().hasOnly(...)`) en Todas las Colecciones:** `firestore.rules` bloquea campos no declarados, inyecciones de propiedades ocultas y documentos inflados en `photographers`, `galleries`, `siteConfig`, `inquiries`, `downloadLogs`, `favoriteLogs` y `users`, además de proteger `photographers/lenteabiertomx` y `siteConfig/main` contra borrado accidental.
 - **Validación Estricta de Correo, Teléfono y Límites:** Validación por expresión regular de correo electrónico en servidor (`firestore.rules`) y cliente, validación obligatoria de teléfono numérico de **10 dígitos**, estado inicial forzado `status == 'nuevo'` en cotizaciones, campo trampa invisible anti-bots (*honeypot*) y enfriamiento anti-duplicados en formularios y registros de descarga.
 - **Protección de Integridad & Cuota:** Bloqueo total de borrado sobre `siteConfig/main`, límite acotado (`+1` por actualización) en el contador `viewsCount`, tope en arreglos de notificaciones (`<= 300` IDs) y proxy `/api/download` protegido contra URLs privadas o locales.
@@ -150,11 +149,10 @@ lenteabiertomx/
 │   └── workflows/
 │       └── deploy.yml                  # Despliegue automático a GitHub Pages
 ├── api/
-│   ├── activity-digest.ts              # Reporte programado anti-spam (9 AM, 11, 13, 15, 17, 19 y 21h CDMX)
 │   └── download.ts                     # Endpoint serverless seguro para descarga limpia de archivos
 ├── firebase-blueprint.json             # Definición estructural de colecciones Firestore
 ├── firestore.rules                     # Reglas de seguridad, validación y anti-spam de Cloud Firestore
-├── vercel.json                         # Programación Cron diurna en Vercel (09:00 a 21:00 CDMX)
+├── vercel.json                         # Reescritura SPA para rutas multi-fotógrafo en Vercel
 ├── src/
 │   ├── components/
 │   │   ├── AdminAuthModal.tsx          # Acceso validado al panel Backend
@@ -184,7 +182,7 @@ lenteabiertomx/
 │   │   ├── googleDrive.ts              # Lector Drive v3 API Key / Apps Script / OAuth y extracción de fotos
 │   │   ├── portfolioPdfGenerator.ts    # Generador editorial de portafolio PDF con jsPDF + QRCode
 │   │   ├── storage.ts                  # Estado predeterminado, caché aislada por estudio, vigencia y logs
-│   │   ├── tenantService.ts            # Enrutamiento studiophoto.vercel.app/<slug>, vigencia y aislamiento
+│   │   ├── tenantService.ts            # Enrutamiento studiophotomx.vercel.app/<slug>, vigencia y aislamiento
 │   │   ├── userService.ts              # Gestión de usuarios en BD, sesiones por sitio y Super Admin
 │   │   └── zipDownloader.ts            # Generación cliente de archivos .ZIP con JSZip
 │   ├── utils/
@@ -250,9 +248,8 @@ npm run lint
 
 ### Opción A: Vercel (Recomendado)
 1. Conecta tu repositorio en [Vercel](https://vercel.com) (`Add New... → Project`).
-2. Vercel detecta automáticamente Vite (`npm run build` / `bun run build`, salida `dist`), las funciones `/api/download` y `/api/activity-digest`, y los cron jobs diurnos configurados en `vercel.json` (9:00 AM, 11:00 AM, 1:00 PM, 3:00 PM, 5:00 PM, 7:00 PM y 9:00 PM CDMX).
-3. En **Vercel → Settings → Environment Variables**, agrega `CRON_SECRET` y `RESEND_API_KEY` (y opcionalmente `REPORT_TO_EMAIL` / `REPORT_FROM_EMAIL`) para activar los reportes consolidados de descargas y favoritos.
-4. Cada push a la rama `main` despliega automáticamente la nueva versión en vivo.
+2. Vercel detecta automáticamente Vite (`npm run build` / `bun run build`, salida `dist`) y la función `/api/download`.
+3. Cada push a la rama `main` despliega automáticamente la nueva versión en vivo.
 
 ### Opción B: GitHub Pages
 El repositorio incluye `.github/workflows/deploy.yml`. En GitHub ve a **Settings → Pages → Source** y selecciona **`GitHub Actions`** para compilar y publicar automáticamente.

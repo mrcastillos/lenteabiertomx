@@ -12,7 +12,6 @@ export const DEFAULT_PRIMARY_PHOTOGRAPHER: PhotographerTenant = {
   name: 'Martín Castillo',
   brandName: 'Lente Abierto MX',
   email: 'casm830903@gmail.com',
-  reportEmail: 'casm830903@gmail.com',
   phone: '+52 777 374 3420',
   whatsapp: '527773743420',
   instagramHandle: '@lente.abierto.mx',

@@ -8,6 +8,8 @@ import {
   deleteDoc,
   onSnapshot,
   increment,
+  query,
+  where,
 } from 'firebase/firestore';
 import { db, auth } from './firebase';
 import {
@@ -372,8 +374,13 @@ export function subscribeToGalleries(
   }
 
   const collRef = collection(db, 'galleries');
+  const galleriesQuery =
+    tenantId === DEFAULT_TENANT_ID
+      ? collRef
+      : query(collRef, where('photographerId', '==', tenantId));
+
   const unsubscribe = onSnapshot(
-    collRef,
+    galleriesQuery,
     async (snapshot) => {
       try {
         if (snapshot.empty) {
@@ -689,8 +696,12 @@ export function subscribeToDownloadLogs(
   tenantId: string = getActiveTenantId()
 ) {
   if (!db) return () => {};
+  const dlQuery =
+    tenantId === DEFAULT_TENANT_ID
+      ? collection(db, 'downloadLogs')
+      : query(collection(db, 'downloadLogs'), where('photographerId', '==', tenantId));
   return onSnapshot(
-    collection(db, 'downloadLogs'),
+    dlQuery,
     (snapshot) => {
       const byId = new Map<string, DownloadLog>();
       snapshot.forEach((docSnap) => {
@@ -763,8 +774,12 @@ export function subscribeToFavoriteLogs(
   tenantId: string = getActiveTenantId()
 ) {
   if (!db) return () => {};
+  const favQuery =
+    tenantId === DEFAULT_TENANT_ID
+      ? collection(db, 'favoriteLogs')
+      : query(collection(db, 'favoriteLogs'), where('photographerId', '==', tenantId));
   return onSnapshot(
-    collection(db, 'favoriteLogs'),
+    favQuery,
     (snapshot) => {
       const logs: FavoriteLog[] = [];
       snapshot.forEach((docSnap) => {
@@ -822,8 +837,12 @@ export function subscribeToInquiries(
   tenantId: string = getActiveTenantId()
 ) {
   if (!db) return () => {};
+  const inqQuery =
+    tenantId === DEFAULT_TENANT_ID
+      ? collection(db, 'inquiries')
+      : query(collection(db, 'inquiries'), where('photographerId', '==', tenantId));
   return onSnapshot(
-    collection(db, 'inquiries'),
+    inqQuery,
     (snapshot) => {
       const list: BookingInquiry[] = [];
       snapshot.forEach((docSnap) => {
@@ -916,8 +935,12 @@ export function subscribeToUsers(
   if (!db) return () => {};
 
   const collRef = collection(db, 'users');
+  const usersQuery =
+    tenantId === DEFAULT_TENANT_ID
+      ? collRef
+      : query(collRef, where('photographerId', '==', tenantId));
   return onSnapshot(
-    collRef,
+    usersQuery,
     async (snapshot) => {
       try {
         if (snapshot.empty) {

@@ -100,7 +100,6 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
     brandName: '',
     slug: '',
     email: '',
-    reportEmail: '',
     phone: '',
     whatsapp: '',
     instagramHandle: '',
@@ -135,7 +134,6 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
       brandName: prefillRequest.brandName || prefillRequest.name || '',
       slug: suggestedSlug,
       email: prefillRequest.email || '',
-      reportEmail: prefillRequest.email || '',
       phone: prefillRequest.phone || '',
       whatsapp: waNormalized,
       instagramHandle: '',
@@ -167,7 +165,6 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
       brandName: '',
       slug: '',
       email: '',
-      reportEmail: '',
       phone: '',
       whatsapp: '',
       instagramHandle: '',
@@ -198,7 +195,6 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
       brandName: p.brandName || '',
       slug: p.slug || '',
       email: p.email || '',
-      reportEmail: p.reportEmail || p.email || '',
       phone: p.phone || '',
       whatsapp: p.whatsapp || '',
       instagramHandle: p.instagramHandle || '',
@@ -312,7 +308,6 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
         name: cleanName,
         brandName: cleanBrand,
         email: cleanEmail,
-        reportEmail: (form.reportEmail || cleanEmail).trim(),
         phone: form.phone.trim(),
         whatsapp: normalizedWa,
         instagramHandle: formattedIg,
@@ -589,7 +584,7 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
 
                       <span className="flex items-center gap-1.5">
                         <Mail className="w-3.5 h-3.5 text-zinc-500" />
-                        {p.reportEmail || p.email}
+                        {p.email}
                       </span>
 
                       <span className="flex items-center gap-1.5">
@@ -820,39 +815,23 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
                   <span>Contacto Independiente (No se cruza con otros estudios)</span>
                 </span>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[11px] uppercase font-mono text-zinc-400 mb-1">
-                      Correo de Acceso y Contacto *
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={form.email}
-                      onChange={(e) =>
-                        setForm((prev) => ({
-                          ...prev,
-                          email: e.target.value,
-                          reportEmail: prev.reportEmail || e.target.value,
-                        }))
-                      }
-                      placeholder="fotografo@correo.com"
-                      className="w-full bg-[#181a1f] border border-zinc-700 focus:border-amber-500 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] uppercase font-mono text-zinc-400 mb-1">
-                      Correo para Reportes Diurnos
-                    </label>
-                    <input
-                      type="email"
-                      value={form.reportEmail}
-                      onChange={(e) => setForm((prev) => ({ ...prev, reportEmail: e.target.value }))}
-                      placeholder="Igual al correo principal"
-                      className="w-full bg-[#181a1f] border border-zinc-700 focus:border-amber-500 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none"
-                    />
-                  </div>
+                <div>
+                  <label className="block text-[11px] uppercase font-mono text-zinc-400 mb-1">
+                    Correo de Acceso y Contacto *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={form.email}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        email: e.target.value,
+                      }))
+                    }
+                    placeholder="fotografo@correo.com"
+                    className="w-full bg-[#181a1f] border border-zinc-700 focus:border-amber-500 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none"
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
