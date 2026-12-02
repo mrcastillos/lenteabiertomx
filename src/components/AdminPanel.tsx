@@ -430,7 +430,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setOnboardingApiKeyError(null);
   }, [activeTenant?.id]);
 
-  const needsGoogleDriveApiKey = Boolean(activeTenant && !(activeTenant.driveApiKey || '').trim());
+  const hasConfiguredDriveConnection = Boolean(
+    activeTenant &&
+      ((activeTenant.driveApiKey || '').trim() ||
+        (activeTenant.driveScriptUrl || '').trim() ||
+        activeTenant.id === DEFAULT_TENANT_ID)
+  );
+  const needsGoogleDriveApiKey = Boolean(activeTenant && !hasConfiguredDriveConnection);
   const isOnboardingApiKeyModalOpen =
     needsGoogleDriveApiKey && !dismissedApiKeyPrompt && activeTab !== 'manual';
 
@@ -739,9 +745,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       );
       return;
     }
+    if (trimmedKey.includes('@')) {
+      setOnboardingApiKeyError(
+        'Pegaste el correo de una cuenta de servicio (@), no una API Key. La clave de Google Drive comienza con "AIza..." (en Google Cloud Console → Credenciales → + Crear credenciales → Clave de API).'
+      );
+      return;
+    }
     if (!/^[a-zA-Z0-9_-]{20,300}$/.test(trimmedKey)) {
       setOnboardingApiKeyError(
-        'Formato inválido. Verifica que hayas copiado completa tu Google Drive API Key (mínimo 20 caracteres, sin espacios).'
+        'Formato inválido. Verifica que hayas copiado completa tu Google Drive API Key (comienza con "AIza...", mínimo 20 caracteres y sin espacios).'
       );
       return;
     }
