@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   KeyRound,
@@ -19,10 +19,20 @@ import {
 import { PLATFORM_BASE_URL } from '../services/tenantService';
 import { ThemedCameraIcon } from './ThemedCameraIcon';
 
+export type ManualSectionId =
+  | 'all'
+  | 'quickstart'
+  | 'apikey'
+  | 'import'
+  | 'security'
+  | 'cms'
+  | 'clients';
+
 interface PhotographerManualPageProps {
   embedded?: boolean;
   studioSlug?: string;
   brandName?: string;
+  initialSection?: ManualSectionId;
   onNavigateAdminTab?: (
     tab:
       | 'galleries'
@@ -36,14 +46,33 @@ interface PhotographerManualPageProps {
   ) => void;
 }
 
-type ManualSectionId =
-  | 'all'
-  | 'quickstart'
-  | 'apikey'
-  | 'import'
-  | 'security'
-  | 'cms'
-  | 'clients';
+const VALID_SECTIONS: ManualSectionId[] = [
+  'all',
+  'quickstart',
+  'apikey',
+  'import',
+  'security',
+  'cms',
+  'clients',
+];
+
+function resolveInitialSection(explicit?: ManualSectionId): ManualSectionId {
+  if (explicit && VALID_SECTIONS.includes(explicit)) {
+    return explicit;
+  }
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    const paramSection = params.get('section') as ManualSectionId | null;
+    if (paramSection && VALID_SECTIONS.includes(paramSection)) {
+      return paramSection;
+    }
+    const hashSection = window.location.hash.replace(/^#/, '') as ManualSectionId;
+    if (hashSection && VALID_SECTIONS.includes(hashSection)) {
+      return hashSection;
+    }
+  }
+  return 'all';
+}
 
 const MANUAL_URL = `${PLATFORM_BASE_URL}/manual`;
 const REFERRER_ORIGIN_PATTERN = `${PLATFORM_BASE_URL}/*`;
@@ -52,11 +81,20 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
   embedded = false,
   studioSlug,
   brandName = 'tu estudio',
+  initialSection,
   onNavigateAdminTab,
 }) => {
-  const [activeSection, setActiveSection] = useState<ManualSectionId>('all');
+  const [activeSection, setActiveSection] = useState<ManualSectionId>(() =>
+    resolveInitialSection(initialSection)
+  );
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [checkedSteps, setCheckedSteps] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (initialSection && VALID_SECTIONS.includes(initialSection)) {
+      setActiveSection(initialSection);
+    }
+  }, [initialSection]);
 
   const copyText = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
@@ -234,7 +272,7 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
 
         {/* SECTION 02: HOW TO GET GOOGLE DRIVE API KEY */}
         {showSection('apikey') && (
-          <section className="p-6 sm:p-8 rounded-3xl bg-[#121316] border border-amber-500/30 space-y-6 shadow-xl">
+          <section id="apikey" className="p-6 sm:p-8 rounded-3xl bg-[#121316] border border-amber-500/30 space-y-6 shadow-xl">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/5 pb-5">
               <div>
                 <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-amber-400 flex items-center gap-1.5">

@@ -1,5 +1,28 @@
 import { Photo, DriveFolderItem } from '../types';
 
+export function isVideoMedia(
+  item?: Pick<Photo, 'mediaType' | 'videoPreviewUrl' | 'url'> | null
+): boolean {
+  if (!item) return false;
+  if (item.mediaType === 'video') return true;
+  if (item.videoPreviewUrl) return true;
+  return /\.(mp4|mov|webm|m4v)(\?.*)?$/i.test(item.url || '');
+}
+
+export function getDriveVideoPreviewUrl(
+  item?: Pick<Photo, 'videoPreviewUrl' | 'driveFileId' | 'id' | 'url'> | null
+): string | null {
+  if (!item) return null;
+  if (item.videoPreviewUrl && /^https:\/\//i.test(item.videoPreviewUrl)) {
+    return item.videoPreviewUrl;
+  }
+  const driveId = item.driveFileId;
+  if (driveId && /^[a-zA-Z0-9_-]{10,}$/.test(driveId)) {
+    return `https://drive.google.com/file/d/${encodeURIComponent(driveId)}/preview`;
+  }
+  return null;
+}
+
 /**
  * Fetch folders inside user's Google Drive
  */
@@ -28,16 +51,18 @@ export async function listDriveFolders(accessToken: string): Promise<DriveFolder
 }
 
 /**
- * List all images inside a Google Drive folder
+ * List all images and videos inside a Google Drive folder
  */
 export async function listPhotosInDriveFolder(
   accessToken: string,
   folderId: string,
   brandName: string = 'Lente Abierto MX'
 ): Promise<Photo[]> {
-  const query = encodeURIComponent(`'${folderId}' in parents and mimeType contains 'image/' and trashed = false`);
+  const query = encodeURIComponent(
+    `'${folderId}' in parents and (mimeType contains 'image/' or mimeType contains 'video/') and trashed = false`
+  );
   const fields = encodeURIComponent(
-    'files(id, name, mimeType, thumbnailLink, webContentLink, imageMediaMetadata, size, createdTime)'
+    'files(id, name, mimeType, thumbnailLink, webContentLink, imageMediaMetadata, videoMediaMetadata, size, createdTime)'
   );
   const url = `https://www.googleapis.com/drive/v3/files?q=${query}&fields=${fields}&pageSize=100&orderBy=name`;
 
@@ -49,18 +74,31 @@ export async function listPhotosInDriveFolder(
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error?.message || 'Error al leer fotos de la carpeta en Google Drive');
+    throw new Error(err.error?.message || 'Error al leer archivos de la carpeta en Google Drive');
   }
 
   const data = await res.json();
   const files = data.files || [];
 
   return files.map((file: any, index: number) => {
+    const isVideo = String(file.mimeType || '').startsWith('video/');
     const baseThumb = file.thumbnailLink || '';
-    const highResUrl = baseThumb ? baseThumb.replace(/=s\d+/, '=s2048') : `https://drive.google.com/uc?export=view&id=${file.id}`;
-    const cleanThumb = baseThumb ? baseThumb.replace(/=s\d+/, '=s800') : highResUrl;
+    const highResUrl = isVideo
+      ? baseThumb
+        ? baseThumb.replace(/=s\d+/, '=s1280')
+        : `https://lh3.googleusercontent.com/d/${file.id}=s1280`
+      : baseThumb
+      ? baseThumb.replace(/=s\d+/, '=s2048')
+      : `https://drive.google.com/uc?export=view&id=${file.id}`;
+    const cleanThumb = baseThumb
+      ? baseThumb.replace(/=s\d+/, '=s800')
+      : isVideo
+      ? `https://lh3.googleusercontent.com/d/${file.id}=s800`
+      : highResUrl;
 
-    const exifData = file.imageMediaMetadata
+    const exifData = isVideo
+      ? undefined
+      : file.imageMediaMetadata
       ? {
           camera: file.imageMediaMetadata.cameraModel || 'Sony α Series',
           lens: file.imageMediaMetadata.lens || 'Sony FE 35mm F1.4 GM',
@@ -76,8 +114,12 @@ export async function listPhotosInDriveFolder(
           iso: 'ISO 160',
         };
 
-    const width = file.imageMediaMetadata?.width || 1920;
-    const height = file.imageMediaMetadata?.height || 1080;
+    const width = isVideo
+      ? file.videoMediaMetadata?.width || 1920
+      : file.imageMediaMetadata?.width || 1920;
+    const height = isVideo
+      ? file.videoMediaMetadata?.height || 1080
+      : file.imageMediaMetadata?.height || 1080;
     const aspectRatio: 'square' | 'portrait' | 'landscape' =
       height > width * 1.1 ? 'portrait' : width > height * 1.1 ? 'landscape' : 'square';
 
@@ -85,13 +127,17 @@ export async function listPhotosInDriveFolder(
       id: file.id,
       url: highResUrl,
       thumbnailUrl: cleanThumb,
-      title: file.name ? file.name.replace(/\.[^/.]+$/, '') : `Fotografía #${index + 1}`,
-      caption: `Toma exclusiva ${brandName}`,
+      title: file.name
+        ? file.name.replace(/\.[^/.]+$/, '')
+        : `${isVideo ? 'Video' : 'Fotografía'} #${index + 1}`,
+      caption: isVideo ? `Video streaming · ${brandName}` : `Toma exclusiva ${brandName}`,
       width,
       height,
       aspectRatio,
       exif: exifData,
       driveFileId: file.id,
+      mediaType: isVideo ? 'video' : 'image',
+      ...(isVideo ? { videoPreviewUrl: `https://drive.google.com/file/d/${file.id}/preview` } : {}),
       dateAdded: file.createdTime || new Date().toISOString(),
     };
   });
@@ -127,10 +173,10 @@ export async function fetchPhotosViaDriveApiKey(
   }
 
   const query = encodeURIComponent(
-    `'${cleanFolderId}' in parents and mimeType contains 'image/' and trashed = false`
+    `'${cleanFolderId}' in parents and (mimeType contains 'image/' or mimeType contains 'video/') and trashed = false`
   );
   const fields = encodeURIComponent(
-    'nextPageToken,files(id,name,mimeType,thumbnailLink,imageMediaMetadata,createdTime)'
+    'nextPageToken,files(id,name,mimeType,thumbnailLink,imageMediaMetadata,videoMediaMetadata,createdTime)'
   );
 
   const allFiles: any[] = [];
@@ -159,35 +205,49 @@ export async function fetchPhotosViaDriveApiKey(
   }
 
   return allFiles.map((file: any, index: number) => {
+    const isVideo = String(file.mimeType || '').startsWith('video/');
     const directBase = `https://lh3.googleusercontent.com/d/${file.id}`;
-    const width = file.imageMediaMetadata?.width || 1920;
-    const height = file.imageMediaMetadata?.height || 1280;
+    const thumbLink = typeof file.thumbnailLink === 'string' ? file.thumbnailLink : '';
+    const posterHigh = thumbLink ? thumbLink.replace(/=s\d+/, '=s1280') : `${directBase}=s1280`;
+    const posterThumb = thumbLink ? thumbLink.replace(/=s\d+/, '=s800') : `${directBase}=s800`;
+
+    const width = isVideo
+      ? file.videoMediaMetadata?.width || 1920
+      : file.imageMediaMetadata?.width || 1920;
+    const height = isVideo
+      ? file.videoMediaMetadata?.height || 1080
+      : file.imageMediaMetadata?.height || 1280;
     const aspectRatio: 'square' | 'portrait' | 'landscape' =
       height > width * 1.1 ? 'portrait' : width > height * 1.1 ? 'landscape' : 'square';
 
-    const exifData = file.imageMediaMetadata
-      ? {
-          camera: file.imageMediaMetadata.cameraModel || undefined,
-          lens: file.imageMediaMetadata.lens || undefined,
-          aperture: file.imageMediaMetadata.aperture ? `f/${file.imageMediaMetadata.aperture}` : undefined,
-          shutterSpeed: file.imageMediaMetadata.exposureTime
-            ? `${file.imageMediaMetadata.exposureTime}s`
-            : undefined,
-          iso: file.imageMediaMetadata.isoSpeed ? `ISO ${file.imageMediaMetadata.isoSpeed}` : undefined,
-        }
-      : undefined;
+    const exifData =
+      !isVideo && file.imageMediaMetadata
+        ? {
+            camera: file.imageMediaMetadata.cameraModel || undefined,
+            lens: file.imageMediaMetadata.lens || undefined,
+            aperture: file.imageMediaMetadata.aperture ? `f/${file.imageMediaMetadata.aperture}` : undefined,
+            shutterSpeed: file.imageMediaMetadata.exposureTime
+              ? `${file.imageMediaMetadata.exposureTime}s`
+              : undefined,
+            iso: file.imageMediaMetadata.isoSpeed ? `ISO ${file.imageMediaMetadata.isoSpeed}` : undefined,
+          }
+        : undefined;
 
     return {
       id: file.id || `drive-key-img-${index}-${Date.now()}`,
-      url: `${directBase}=s2048`,
-      thumbnailUrl: `${directBase}=s800`,
-      title: file.name ? file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' ') : `Fotografía #${index + 1}`,
-      caption: `Toma exclusiva ${brandName}`,
+      url: isVideo ? posterHigh : `${directBase}=s2048`,
+      thumbnailUrl: isVideo ? posterThumb : `${directBase}=s800`,
+      title: file.name
+        ? file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' ')
+        : `${isVideo ? 'Video' : 'Fotografía'} #${index + 1}`,
+      caption: isVideo ? `Video streaming · ${brandName}` : `Toma exclusiva ${brandName}`,
       width,
       height,
       aspectRatio,
       exif: exifData,
       driveFileId: file.id,
+      mediaType: isVideo ? 'video' : 'image',
+      ...(isVideo ? { videoPreviewUrl: `https://drive.google.com/file/d/${file.id}/preview` } : {}),
       dateAdded: file.createdTime || new Date().toISOString(),
     };
   });
@@ -221,20 +281,29 @@ export async function fetchPhotosFromScriptApi(
       const items = await res.json();
       if (Array.isArray(items) && items.length > 0) {
         return items.map((item: any, index: number) => {
+          const isVideo =
+            String(item.type || item.mimeType || '').startsWith('video/') ||
+            /\.(mp4|mov|webm|m4v|avi)$/i.test(String(item.name || ''));
           const originalUrl = item.url || `https://lh3.googleusercontent.com/d/${item.id}`;
-          const highResUrl = `${originalUrl}=s2048`;
+          const highResUrl = isVideo ? `${originalUrl}=s1280` : `${originalUrl}=s2048`;
           const thumbnailUrl = `${originalUrl}=s800`;
 
           return {
             id: item.id || `script-img-${index}-${Date.now()}`,
             url: highResUrl,
             thumbnailUrl,
-            title: item.name ? item.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' ') : `Fotografía #${index + 1}`,
-            caption: `Toma exclusiva ${brandName}`,
+            title: item.name
+              ? item.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' ')
+              : `${isVideo ? 'Video' : 'Fotografía'} #${index + 1}`,
+            caption: isVideo ? `Video streaming · ${brandName}` : `Toma exclusiva ${brandName}`,
             width: 1920,
-            height: 1280,
+            height: isVideo ? 1080 : 1280,
             aspectRatio: 'landscape',
             driveFileId: item.id,
+            mediaType: isVideo ? 'video' : 'image',
+            ...(isVideo && item.id
+              ? { videoPreviewUrl: `https://drive.google.com/file/d/${item.id}/preview` }
+              : {}),
             dateAdded: new Date().toISOString(),
           };
         });

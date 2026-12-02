@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { Photo } from '../types';
-import { downloadDriveFileBlob } from './googleDrive';
+import { downloadDriveFileBlob, isVideoMedia } from './googleDrive';
 
 export interface DownloadProgress {
   current: number;
@@ -79,6 +79,7 @@ export async function downloadSingleCleanPhoto(
   _galleryTitle: string,
   accessToken?: string | null
 ): Promise<void> {
+  if (isVideoMedia(photo)) return;
   const sanitizedTitle = (photo.title || 'fotografia')
     .toLowerCase()
     .normalize('NFD')
@@ -121,15 +122,18 @@ export async function downloadGalleryAsZip(
   accessToken?: string | null,
   onProgress?: (progress: DownloadProgress) => void
 ): Promise<void> {
+  const imagePhotos = photos.filter((p) => !isVideoMedia(p));
+  if (imagePhotos.length === 0) return;
+
   const zip = new JSZip();
   const folderName = `LenteAbiertoMX_${galleryTitle.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
   const folder = zip.folder(folderName) || zip;
 
-  const total = photos.length;
+  const total = imagePhotos.length;
   let successCount = 0;
 
   for (let i = 0; i < total; i++) {
-    const photo = photos[i];
+    const photo = imagePhotos[i];
     const sanitizedTitle = (photo.title || `foto_${i + 1}`)
       .toLowerCase()
       .normalize('NFD')

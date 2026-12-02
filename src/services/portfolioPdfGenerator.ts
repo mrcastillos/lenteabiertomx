@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
 import { FavoriteLog, Gallery, Photo, SiteContentConfig } from '../types';
 import { getCleanPhotoBlob } from './zipDownloader';
+import { isVideoMedia } from './googleDrive';
 
 export type PdfThemeStyle = 'dark' | 'light';
 
@@ -345,7 +346,7 @@ export async function generatePortfolioPdf(
   }> = [];
 
   const totalPhotosPlanned = selectedGalleries.reduce(
-    (sum, g) => sum + Math.min(options.photosPerGallery, g.photos.length),
+    (sum, g) => sum + Math.min(options.photosPerGallery, g.photos.filter((p) => !isVideoMedia(p)).length),
     0
   );
   let loadedPhotosCount = 0;
@@ -357,7 +358,7 @@ export async function generatePortfolioPdf(
       `Cargando colección "${gallery.title}"...`
     );
 
-    const orderedPhotos = [...gallery.photos];
+    const orderedPhotos = gallery.photos.filter((p) => !isVideoMedia(p));
     if (options.prioritizeFavorites) {
       orderedPhotos.sort(
         (a, b) => (favCountByPhotoId.get(b.id) || 0) - (favCountByPhotoId.get(a.id) || 0)

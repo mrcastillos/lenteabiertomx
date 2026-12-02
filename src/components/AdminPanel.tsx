@@ -44,11 +44,13 @@ import {
   ArrowDown,
   FileArchive,
   FileDown,
+  Play,
+  X,
 } from 'lucide-react';
 import { PortfolioExportModal } from './PortfolioExportModal';
 import { AdminNotificationBell } from './AdminNotificationBell';
 import { PhotographerManager } from './PhotographerManager';
-import { PhotographerManualPage } from './PhotographerManualPage';
+import { PhotographerManualPage, ManualSectionId } from './PhotographerManualPage';
 import {
   Gallery,
   Photo,
@@ -72,6 +74,7 @@ import {
   APPS_SCRIPT_DRIVE_API_URL,
   listDriveFolders,
   listPhotosInDriveFolder,
+  isVideoMedia,
 } from '../services/googleDrive';
 import {
   getStoredInquiries,
@@ -118,7 +121,14 @@ import { DEFAULT_TENANT_ID, getTenantPublicUrl } from '../services/tenantService
 import { emitCloudStatus, formatFirestoreErrorReason } from '../services/cloudFeedback';
 import { THEME_PRESETS, DEFAULT_APPEARANCE } from '../utils/themePresets';
 import { ThemedCameraIcon } from './ThemedCameraIcon';
-import { googleSignIn, getAccessToken } from '../services/firebase';
+import {
+  auth,
+  googleSignIn,
+  getAccessToken,
+  signInWithGoogleAuth,
+  firebaseSignOut,
+  SUPER_ADMIN_EMAIL,
+} from '../services/firebase';
 import { FirebaseAuthBanner } from './FirebaseAuthBanner';
 
 interface AdminPanelProps {
@@ -393,6 +403,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       (!activeTenant || activeTenant.id === DEFAULT_TENANT_ID ? APPS_SCRIPT_DRIVE_API_URL : '')
   );
   const [isSavingTenantDrive, setIsSavingTenantDrive] = useState(false);
+  const [dismissedApiKeyPrompt, setDismissedApiKeyPrompt] = useState(false);
+  const [onboardingApiKeyInput, setOnboardingApiKeyInput] = useState(activeTenant?.driveApiKey || '');
+  const [onboardingApiKeyError, setOnboardingApiKeyError] = useState<string | null>(null);
+  const [isSavingOnboardingApiKey, setIsSavingOnboardingApiKey] = useState(false);
+  const [manualInitialSection, setManualInitialSection] = useState<ManualSectionId>('all');
   const [isSyncingDrive, setIsSyncingDrive] = useState(false);
   const [driveSyncSuccess, setDriveSyncSuccess] = useState<string | null>(null);
   const [driveSyncError, setDriveSyncError] = useState<string | null>(null);
@@ -403,11 +418,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   useEffect(() => {
     setTenantDriveApiKey(activeTenant?.driveApiKey || '');
+    setOnboardingApiKeyInput(activeTenant?.driveApiKey || '');
     setTenantDriveScriptUrl(
       activeTenant?.driveScriptUrl ||
         (!activeTenant || activeTenant.id === DEFAULT_TENANT_ID ? APPS_SCRIPT_DRIVE_API_URL : '')
     );
   }, [activeTenant?.id, activeTenant?.driveApiKey, activeTenant?.driveScriptUrl]);
+
+  useEffect(() => {
+    setDismissedApiKeyPrompt(false);
+    setOnboardingApiKeyError(null);
+  }, [activeTenant?.id]);
+
+  const needsGoogleDriveApiKey = Boolean(activeTenant && !(activeTenant.driveApiKey || '').trim());
+  const isOnboardingApiKeyModalOpen =
+    needsGoogleDriveApiKey && !dismissedApiKeyPrompt && activeTab !== 'manual';
 
   // Load inquiries and categories
   useEffect(() => {
@@ -511,6 +536,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             thumbnailUrl: remote.thumbnailUrl || prev.thumbnailUrl,
             driveFileId: remote.driveFileId || prev.driveFileId,
             aspectRatio: remote.aspectRatio || prev.aspectRatio,
+            mediaType: remote.mediaType || prev.mediaType,
+            videoPreviewUrl: remote.videoPreviewUrl ?? prev.videoPreviewUrl,
           };
         }
         addedCount++;
@@ -519,10 +546,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
       const keptKeys = new Set(mergedPhotos.map((p) => p.driveFileId || p.id));
       const removedCount = gallery.photos.filter((p) => !keptKeys.has(p.driveFileId || p.id)).length;
+      const firstImageCover = mergedPhotos.find((p) => !isVideoMedia(p))?.url;
       const updatedCover =
-        mergedPhotos.some((p) => p.url === gallery.coverPhotoUrl)
+        mergedPhotos.some((p) => p.url === gallery.coverPhotoUrl && !isVideoMedia(p))
           ? gallery.coverPhotoUrl
-          : mergedPhotos[0]?.url || gallery.coverPhotoUrl;
+          : firstImageCover || mergedPhotos[0]?.url || gallery.coverPhotoUrl;
 
       const updatedGallery: Gallery = {
         ...gallery,
@@ -543,9 +571,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         }));
       }
 
+      const syncedVideos = mergedPhotos.filter((p) => isVideoMedia(p)).length;
+      const syncedImages = mergedPhotos.length - syncedVideos;
       setGalleryActionFeedback({
         isError: false,
-        message: `🔄 "${gallery.title}" actualizada desde Drive: ${mergedPhotos.length} fotos (${addedCount} nuevas, ${removedCount} eliminadas).`,
+        message: `🔄 "${gallery.title}" actualizada desde Drive: ${syncedImages} fotos${syncedVideos > 0 ? ` y ${syncedVideos} videos` : ''} (${addedCount} nuevos, ${removedCount} eliminados).`,
       });
     } catch (err: any) {
       console.error('Error refreshing gallery from Drive:', err);
@@ -693,6 +723,80 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
+  const handleSaveOnboardingApiKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeTenant) return;
+    setOnboardingApiKeyError(null);
+
+    const trimmedKey = onboardingApiKeyInput.trim();
+    if (!trimmedKey) {
+      setOnboardingApiKeyError('Por favor pega tu Google Drive API Key para continuar.');
+      return;
+    }
+    if (/^https?:\/\//i.test(trimmedKey)) {
+      setOnboardingApiKeyError(
+        'Pegaste un enlace web en lugar de la API Key. La clave comienza con "AIza..." y se genera en Google Cloud Console (ver Manual).'
+      );
+      return;
+    }
+    if (!/^[a-zA-Z0-9_-]{20,300}$/.test(trimmedKey)) {
+      setOnboardingApiKeyError(
+        'Formato inválido. Verifica que hayas copiado completa tu Google Drive API Key (mínimo 20 caracteres, sin espacios).'
+      );
+      return;
+    }
+
+    setIsSavingOnboardingApiKey(true);
+    try {
+      let currentFbEmail = (auth?.currentUser?.email || '').trim().toLowerCase();
+      const expectedEmail = (activeTenant.email || '').trim().toLowerCase();
+      const isAuthorizedFbSession = Boolean(
+        auth?.currentUser &&
+          (currentFbEmail === SUPER_ADMIN_EMAIL ||
+            (expectedEmail && currentFbEmail === expectedEmail))
+      );
+
+      if (!isAuthorizedFbSession) {
+        const fbUser = await signInWithGoogleAuth();
+        currentFbEmail = (fbUser?.email || '').trim().toLowerCase();
+        const stillUnauthorized =
+          !currentFbEmail ||
+          (currentFbEmail !== SUPER_ADMIN_EMAIL &&
+            (!expectedEmail || currentFbEmail !== expectedEmail));
+        if (stillUnauthorized) {
+          await firebaseSignOut().catch(() => {});
+          setOnboardingApiKeyError(
+            `Debes autorizar con el correo registrado del estudio (${activeTenant.email || SUPER_ADMIN_EMAIL}) para guardar tu API Key.`
+          );
+          return;
+        }
+      }
+
+      await savePhotographerToCloud({
+        ...activeTenant,
+        driveApiKey: trimmedKey,
+      });
+      setTenantDriveApiKey(trimmedKey);
+      setDismissedApiKeyPrompt(false);
+      emitCloudStatus({
+        type: 'success',
+        title: 'Google Drive API Key guardada',
+        message: 'Tu estudio ya está listo para importar carpetas de fotos y videos desde Google Drive.',
+      });
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setOnboardingApiKeyError(
+          'Se canceló la autorización con Google. Haz clic en Guardar nuevamente para confirmar.'
+        );
+      } else {
+        setOnboardingApiKeyError(formatFirestoreErrorReason(err));
+      }
+    } finally {
+      setIsSavingOnboardingApiKey(false);
+    }
+  };
+
   // Sync from photographer's Google Apps Script or Google Drive API Key
   const handleFetchDriveFromScript = async () => {
     setIsSyncingDrive(true);
@@ -709,12 +813,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       });
       if (photos.length === 0) {
         setDriveSyncError(
-          'No se encontraron fotografías en esa carpeta de Google Drive. Asegúrate de que la carpeta contenga imágenes y esté compartida como visible con enlace.'
+          'No se encontraron fotografías ni videos en esa carpeta de Google Drive. Asegúrate de que la carpeta contenga archivos multimedia y esté compartida como visible con enlace.'
         );
       } else {
         setPreviewedDrivePhotos(photos);
+        const videoTotal = photos.filter((p) => isVideoMedia(p)).length;
+        const photoTotal = photos.length - videoTotal;
         setDriveSyncSuccess(
-          `¡Éxito! Se obtuvieron ${photos.length} imágenes de Google Drive listas para convertirse en galería.`
+          `¡Éxito! Se obtuvieron ${photoTotal} ${photoTotal === 1 ? 'imagen' : 'imágenes'}${videoTotal > 0 ? ` y ${videoTotal} ${videoTotal === 1 ? 'video' : 'videos'} (reproducción en streaming)` : ''} de Google Drive listos para convertirse en galería.`
         );
       }
     } catch (err: any) {
@@ -730,7 +836,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     if (previewedDrivePhotos.length === 0) return;
 
     const cleanFolder = extractFolderId(driveFolderInput);
-    const cover = previewedDrivePhotos[0]?.url || '';
+    const cover =
+      previewedDrivePhotos.find((p) => !isVideoMedia(p))?.url || previewedDrivePhotos[0]?.url || '';
     const brandWatermark = (cmsContent.general?.brandName || activeTenant?.brandName || 'LENTE ABIERTO MX').toUpperCase();
     const newGallery: Gallery = {
       id: `gal-drive-${Date.now()}`,
@@ -929,6 +1036,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     const cover =
       galleryForm.coverPhotoUrl ||
+      galleryForm.photos.find((p) => !isVideoMedia(p))?.url ||
       galleryForm.photos[0]?.url ||
       'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1800&q=85';
 
@@ -1118,6 +1226,45 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         />
       )}
 
+      {needsGoogleDriveApiKey && dismissedApiKeyPrompt && (
+        <div className="mb-6 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-start gap-3">
+            <KeyRound className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-amber-200 font-medium">
+                Falta configurar tu Google Drive API Key en {studioName}
+              </p>
+              <p className="text-zinc-300 font-light mt-0.5">
+                Esta ventana seguirá apareciendo al iniciar sesión hasta que registres tu clave de Google Drive.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setManualInitialSection('apikey');
+                setActiveTab('manual');
+              }}
+              className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 text-xs flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-amber-400" />
+              <span>Ver Manual</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOnboardingApiKeyError(null);
+                setDismissedApiKeyPrompt(false);
+              }}
+              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-xs uppercase tracking-wider whitespace-nowrap"
+            >
+              Ingresar API Key
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Tab switcher */}
       <div className="flex flex-wrap items-center gap-2 bg-[#141518] p-1.5 rounded-2xl border border-white/5 text-xs uppercase font-mono tracking-wider mb-8">
         <button
@@ -1257,7 +1404,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </button>
 
         <button
-          onClick={() => setActiveTab('manual')}
+          onClick={() => {
+            setManualInitialSection('all');
+            setActiveTab('manual');
+          }}
           className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-1.5 ${
             activeTab === 'manual'
               ? 'bg-amber-500 text-black font-bold shadow-lg shadow-amber-500/20'
@@ -1879,9 +2029,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     <span>{isSyncingDrive ? 'Sincronizando...' : 'Escanear Carpeta'}</span>
                   </button>
                 </div>
-                <p className="text-[11px] text-zinc-500 mt-2">
-                  Puedes ingresar <span className="font-mono text-zinc-300">root</span> para la carpeta raíz de tu Apps Script, o pegar el ID específico de la carpeta de bodas/retratos de tu unidad.
-                </p>
+                <div className="mt-2.5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200/90 leading-relaxed space-y-1">
+                  <p>
+                    <strong className="text-amber-300">Importante antes de escanear:</strong> En Google Drive haz clic derecho sobre tu carpeta → <strong>Compartir</strong> → cambia Acceso general a <strong className="text-white">"Cualquier persona con el enlace" (Lector)</strong>.
+                  </p>
+                  <p className="text-zinc-300">
+                    Puedes pegar el <strong>enlace completo</strong> de la carpeta (ej. <span className="font-mono text-zinc-200">https://drive.google.com/drive/folders/...</span>) o solo su <strong>ID</strong>; el sistema lo extrae automáticamente. Si usas Apps Script propio, también puedes escribir <span className="font-mono text-zinc-200">root</span>.
+                  </p>
+                </div>
               </div>
 
               {driveSyncSuccess && (
@@ -1922,26 +2077,43 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                  {previewedDrivePhotos.map((photo, index) => (
-                    <div
-                      key={photo.id}
-                      className="relative rounded-lg overflow-hidden bg-zinc-900 border border-white/10 group aspect-square"
-                    >
-                      <img
-                        src={photo.thumbnailUrl || photo.url}
-                        alt={photo.title}
-                        className="w-full h-full object-cover"
-                      />
-                      {index === 0 && (
-                        <div className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded bg-amber-500 text-black font-mono text-[9px] uppercase font-bold shadow">
-                          Ícono Portada
+                  {previewedDrivePhotos.map((photo, index) => {
+                    const isVideo = isVideoMedia(photo);
+                    const firstImageIdx = previewedDrivePhotos.findIndex((p) => !isVideoMedia(p));
+                    const isDefaultCover = firstImageIdx >= 0 ? index === firstImageIdx : index === 0;
+                    return (
+                      <div
+                        key={photo.id}
+                        className="relative rounded-lg overflow-hidden bg-zinc-900 border border-white/10 group aspect-square"
+                      >
+                        <img
+                          src={photo.thumbnailUrl || photo.url}
+                          alt={photo.title}
+                          className="w-full h-full object-cover"
+                        />
+                        {isVideo && (
+                          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                            <div className="w-8 h-8 rounded-full bg-black/70 border border-amber-400/60 flex items-center justify-center text-amber-400">
+                              <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                            </div>
+                          </div>
+                        )}
+                        {isDefaultCover && (
+                          <div className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded bg-amber-500 text-black font-mono text-[9px] uppercase font-bold shadow">
+                            Ícono Portada
+                          </div>
+                        )}
+                        {isVideo && !isDefaultCover && (
+                          <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 border border-amber-400/40 text-amber-300 font-mono text-[9px] uppercase font-bold shadow">
+                            Video
+                          </div>
+                        )}
+                        <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center p-2 text-center">
+                          <span className="text-[10px] text-white line-clamp-2">{photo.title}</span>
                         </div>
-                      )}
-                      <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center p-2 text-center">
-                        <span className="text-[10px] text-white line-clamp-2">{photo.title}</span>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -2255,7 +2427,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               Tienes 2 formas sencillas:
             </p>
             <ol className="list-decimal pl-5 space-y-1 font-light text-zinc-400">
-              <li><strong>Método Automático con Google Drive:</strong> En la pestaña <em>"Google Drive"</em>, pega el ID de tu carpeta. Se importarán todas las fotos y se tomará la primera imagen como ícono/miniatura automáticamente.</li>
+              <li><strong>Método Automático con Google Drive:</strong> Primero comparte tu carpeta en Drive como <strong>"Cualquier persona con el enlace" (Lector)</strong>; luego en la pestaña <em>"Google Drive"</em> pega el enlace completo o el ID de tu carpeta para importar fotos y videos automáticamente.</li>
               <li><strong>Método Manual:</strong> Rellena los datos aquí abajo, define el <strong>PIN de Apertura</strong> para que tu cliente la abra en su portal, y el <strong>PIN de Descarga</strong> para entregar los archivos en alta resolución limpios de marcas de agua.</li>
             </ol>
           </div>
@@ -2520,9 +2692,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </button>
                 )}
               </div>
-              <span className="text-[10px] text-zinc-500 mt-1 block">
-                Permite actualizar fotos agregadas, eliminadas o modificadas en Drive con un clic.
-              </span>
+              <div className="mt-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-200/90 leading-relaxed">
+                <strong className="text-amber-300">Requisito en Drive:</strong> La carpeta debe estar compartida como <strong>"Cualquier persona con el enlace" (Lector)</strong>. Puedes pegar el enlace completo o solo el ID para vincularla y actualizar fotos o videos con un clic.
+              </div>
             </div>
           </div>
 
@@ -2780,6 +2952,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
                 {galleryForm.photos.map((photo, idx) => {
                   const isCover = galleryForm.coverPhotoUrl === photo.url;
+                  const isVideo = isVideoMedia(photo);
                   return (
                     <div
                       key={photo.id}
@@ -2793,9 +2966,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         className="w-full h-full object-cover"
                       />
 
+                      {isVideo && (
+                        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                          <div className="w-8 h-8 rounded-full bg-black/70 border border-amber-400/60 flex items-center justify-center text-amber-400">
+                            <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                          </div>
+                        </div>
+                      )}
+
                       {isCover && (
                         <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-amber-500 text-black font-mono text-[9px] uppercase font-bold shadow">
                           Ícono Portada
+                        </div>
+                      )}
+                      {isVideo && !isCover && (
+                        <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 border border-amber-400/40 text-amber-300 font-mono text-[9px] uppercase font-bold shadow">
+                          Video
                         </div>
                       )}
 
@@ -6748,6 +6934,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           embedded
           studioSlug={activeTenant?.slug}
           brandName={studioName}
+          initialSection={manualInitialSection}
           onNavigateAdminTab={(tab) => setActiveTab(tab)}
         />
       )}
@@ -6962,6 +7149,123 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         siteContent={cmsContent}
         favoriteLogs={favoriteLogs}
       />
+
+      {/* First-Login Required Google Drive API Key Modal */}
+      {isOnboardingApiKeyModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
+          <div className="relative w-full max-w-lg bg-[#121316] border border-amber-500/35 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-5 text-zinc-200">
+            <button
+              type="button"
+              onClick={() => setDismissedApiKeyPrompt(true)}
+              className="absolute top-4 right-4 p-2 rounded-full text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"
+              aria-label="Recordar más tarde"
+              title="Recordar en el próximo inicio de sesión"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-start gap-3.5 pr-6">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
+                <KeyRound className="w-6 h-6" />
+              </div>
+              <div>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-mono uppercase tracking-widest mb-1.5">
+                  Configuración Inicial Requerida
+                </span>
+                <h3 className="font-editorial text-2xl sm:text-3xl text-white font-normal leading-tight">
+                  Ingresa tu API Key de Google Drive
+                </h3>
+              </div>
+            </div>
+
+            <p className="text-xs text-zinc-300 font-light leading-relaxed">
+              Para importar carpetas de fotos y videos desde tu Google Drive en{' '}
+              <strong className="text-white">{studioName}</strong> necesitas registrar tu propia{' '}
+              <strong className="text-amber-300">Google Drive API Key (v3)</strong>. Es gratuita, no requiere tarjeta y evita límites compartidos.
+            </p>
+
+            {/* Manual Link Box */}
+            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <p className="text-xs font-medium text-amber-200 flex items-center gap-1.5">
+                  <BookOpen className="w-3.5 h-3.5 text-amber-400" />
+                  <span>¿Aún no tienes tu API Key?</span>
+                </p>
+                <p className="text-[11px] text-zinc-300 font-light">
+                  Sigue los 5 pasos ilustrados en el Manual para generarla gratis en 3 minutos.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManualInitialSection('apikey');
+                    setActiveTab('manual');
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-[11px] uppercase tracking-wider transition-colors whitespace-nowrap"
+                >
+                  Ver Manual aquí
+                </button>
+                <a
+                  href="/manual?section=apikey"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition-colors"
+                  title="Abrir Manual en nueva pestaña"
+                  aria-label="Abrir Manual en nueva pestaña"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                </a>
+              </div>
+            </div>
+
+            <form onSubmit={handleSaveOnboardingApiKey} className="space-y-4">
+              <div>
+                <label className="block text-[11px] font-mono uppercase tracking-wider text-zinc-400 mb-1.5">
+                  Google Drive API Key (v3)
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  value={onboardingApiKeyInput}
+                  onChange={(e) => {
+                    setOnboardingApiKeyInput(e.target.value);
+                    if (onboardingApiKeyError) setOnboardingApiKeyError(null);
+                  }}
+                  placeholder="AIzaSy..."
+                  className="w-full bg-[#181a1f] border border-zinc-700 focus:border-amber-500 rounded-xl px-4 py-3 text-xs text-white font-mono focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                />
+              </div>
+
+              {onboardingApiKeyError && (
+                <div className="p-3 rounded-xl bg-red-950/40 border border-red-500/30 text-red-300 text-xs flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <span>{onboardingApiKeyError}</span>
+                </div>
+              )}
+
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={isSavingOnboardingApiKey}
+                  onClick={() => setDismissedApiKeyPrompt(true)}
+                  className="px-4 py-2.5 rounded-xl text-[11px] font-mono uppercase tracking-wider text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"
+                >
+                  Recordar en el próximo inicio
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingOnboardingApiKey}
+                  className="px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-xs uppercase tracking-wider transition-all shadow-lg shadow-amber-500/20 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>{isSavingOnboardingApiKey ? 'Guardando...' : 'Guardar API Key'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

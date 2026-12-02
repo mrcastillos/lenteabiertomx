@@ -15,6 +15,8 @@ export interface Photo {
     iso?: string;
   };
   driveFileId?: string;
+  mediaType?: 'image' | 'video';
+  videoPreviewUrl?: string;
   dateAdded: string;
 }
 

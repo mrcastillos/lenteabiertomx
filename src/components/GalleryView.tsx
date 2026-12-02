@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   ArrowUpDown,
   Shuffle,
+  Play,
 } from 'lucide-react';
 import { Gallery, Photo, PhotoSortOrder } from '../types';
 import { WatermarkCanvas } from './WatermarkCanvas';
@@ -22,6 +23,7 @@ import { PhotoLightbox } from './PhotoLightbox';
 import { PinModal } from './PinModal';
 import { FavoriteAuthModal } from './FavoriteAuthModal';
 import { downloadGalleryAsZip, downloadSingleCleanPhoto, DownloadProgress } from '../services/zipDownloader';
+import { isVideoMedia } from '../services/googleDrive';
 import { getAccessToken } from '../services/firebase';
 import {
   getClientSessionInfo,
@@ -94,6 +96,14 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 
   const expirationStatus = getGalleryExpirationStatus(gallery);
   const isDownloadsExpired = expirationStatus.isExpired;
+
+  const downloadablePhotos = useMemo(
+    () => gallery.photos.filter((p) => !isVideoMedia(p)),
+    [gallery.photos]
+  );
+  const photoCount = downloadablePhotos.length;
+  const videoCount = gallery.photos.length - photoCount;
+  const hasDownloadablePhotos = photoCount > 0;
 
   const sortedPhotos = useMemo(() => {
     const base = [...gallery.photos];
@@ -223,11 +233,11 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   };
 
   const handleStartZipDownload = async () => {
-    if (isDownloadsExpired) return;
+    if (isDownloadsExpired || !hasDownloadablePhotos) return;
     try {
       setIsZipDownloading(true);
       const token = await getAccessToken();
-      await downloadGalleryAsZip(gallery.photos, gallery.title, token, (progress) => {
+      await downloadGalleryAsZip(downloadablePhotos, gallery.title, token, (progress) => {
         setDownloadProgress(progress);
       });
     } catch (err) {
@@ -239,7 +249,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   };
 
   const handleDownloadFullClick = () => {
-    if (isDownloadsExpired) return;
+    if (isDownloadsExpired || !hasDownloadablePhotos) return;
     const client = getClientSessionInfo();
     const needsPin = gallery.downloadPin && !isPinVerified;
 
@@ -266,7 +276,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 
   const handleSinglePhotoDownloadClick = (photo: Photo, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (isDownloadsExpired) return;
+    if (isDownloadsExpired || isVideoMedia(photo)) return;
     const client = getClientSessionInfo();
     const needsPin = gallery.downloadPin && !isPinVerified;
 
@@ -419,20 +429,28 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           {/* Download all button */}
           <button
             onClick={handleDownloadFullClick}
-            disabled={isZipDownloading || isDownloadsExpired}
+            disabled={isZipDownloading || isDownloadsExpired || !hasDownloadablePhotos}
             className="flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 active:scale-95 text-black font-semibold text-xs tracking-wider uppercase transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed shrink-0 whitespace-nowrap min-h-[40px]"
-            title={isDownloadsExpired ? 'El periodo de descarga ha finalizado' : 'Descargar colección completa'}
+            title={
+              isDownloadsExpired
+                ? 'El periodo de descarga ha finalizado'
+                : !hasDownloadablePhotos
+                ? 'Esta colección contiene solo video en reproducción directa'
+                : 'Descargar fotografías en colección ZIP'
+            }
           >
             <Download className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">
               {isDownloadsExpired
                 ? 'Vigencia Expirada'
+                : !hasDownloadablePhotos
+                ? 'Solo Streaming'
                 : isZipDownloading
                 ? 'Preparando ZIP...'
                 : 'Descargar Galería (ZIP)'}
             </span>
             <span className="sm:hidden text-[11px] font-bold">
-              {isDownloadsExpired ? 'Expirada' : 'ZIP'}
+              {isDownloadsExpired ? 'Expirada' : !hasDownloadablePhotos ? 'Video' : 'ZIP'}
             </span>
           </button>
         </div>
@@ -546,7 +564,16 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               {gallery.clientName && <span aria-hidden="true">·</span>}
               <span className="inline-flex items-center gap-1.5 tabular-nums">
                 <ThemedCameraIcon variant="camera" size={15} className="text-amber-400" />
-                {gallery.photos.length} Fotografías
+                {photoCount > 0 ? (
+                  <>
+                    {photoCount} {photoCount === 1 ? 'Fotografía' : 'Fotografías'}
+                    {videoCount > 0 ? ` · ${videoCount} ${videoCount === 1 ? 'Video' : 'Videos'}` : ''}
+                  </>
+                ) : (
+                  <>
+                    {videoCount} {videoCount === 1 ? 'Video' : 'Videos'}
+                  </>
+                )}
               </span>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1.5 tabular-nums">
@@ -637,7 +664,8 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               {gallery.title}
             </h2>
             <p className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 tabular-nums">
-              {displayedPhotos.length} de {gallery.photos.length} fotografías
+              {displayedPhotos.length} de {gallery.photos.length}{' '}
+              {videoCount > 0 ? 'archivos' : 'fotografías'}
             </p>
           </div>
 
@@ -686,11 +714,17 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             <button
               type="button"
               onClick={handleDownloadFullClick}
-              disabled={isZipDownloading || isDownloadsExpired}
+              disabled={isZipDownloading || isDownloadsExpired || !hasDownloadablePhotos}
               className="inline-flex items-center gap-1.5 py-1.5 px-2.5 rounded-lg hover:text-amber-400 transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>{isDownloadsExpired ? 'Descargas expiradas' : 'Descargar ZIP'}</span>
+              <span>
+                {isDownloadsExpired
+                  ? 'Descargas expiradas'
+                  : !hasDownloadablePhotos
+                  ? 'Solo visualización en línea'
+                  : 'Descargar ZIP'}
+              </span>
             </button>
 
             <button
@@ -734,6 +768,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             {displayedPhotos.map((photo) => {
               const isFav = favorites.includes(photo.id);
               const favCount = getPhotoFavoriteCount(photo.id);
+              const isVideo = isVideoMedia(photo);
 
               return (
                 <div
@@ -757,6 +792,15 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                       className="w-full h-auto object-cover transform transition-transform duration-700 ease-out group-hover:scale-105 protected-photo"
                     />
 
+                    {/* Centered Play button overlay for videos */}
+                    {isVideo && (
+                      <div className="absolute inset-0 z-[25] flex items-center justify-center pointer-events-none">
+                        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-black/70 border border-amber-400/50 backdrop-blur-md flex items-center justify-center shadow-2xl group-hover:scale-110 group-hover:bg-amber-500 group-hover:text-black text-amber-400 transition-all duration-300">
+                          <Play className="w-5 h-5 sm:w-6 sm:h-6 fill-current ml-0.5" />
+                        </div>
+                      </div>
+                    )}
+
                     {/* Watermark overlay */}
                     <WatermarkCanvas watermark={gallery.watermark} seed={photo.id} />
 
@@ -771,7 +815,12 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                     <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-300 z-30 flex flex-col justify-between p-3 sm:p-4 pointer-events-none">
                       {/* Top Action Icons */}
                       <div className="flex items-center justify-between pointer-events-auto">
-                        {photo.exif?.camera ? (
+                        {isVideo ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] uppercase font-mono tracking-widest px-2 py-0.5 rounded bg-amber-500/90 text-black font-bold shadow">
+                            <Play className="w-2.5 h-2.5 fill-current" />
+                            Video
+                          </span>
+                        ) : photo.exif?.camera ? (
                           <span className="text-[10px] uppercase font-mono tracking-widest px-2 py-0.5 rounded bg-black/70 backdrop-blur-md text-zinc-300 border border-white/10">
                             {photo.exif.camera} {photo.exif.aperture ? `· ${photo.exif.aperture}` : ''}
                           </span>
@@ -796,7 +845,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                             {favCount > 0 && <span className="font-bold text-[11px]">{favCount}</span>}
                           </button>
 
-                          {!isDownloadsExpired && (
+                          {!isDownloadsExpired && !isVideo && (
                             <button
                               onClick={(e) => handleSinglePhotoDownloadClick(photo, e)}
                               className="p-1.5 sm:p-2 rounded-full bg-black/60 hover:bg-black/80 text-white/90 hover:text-white backdrop-blur-md transition-colors shadow-md"
@@ -837,11 +886,17 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           </div>
           <button
             onClick={handleDownloadFullClick}
-            disabled={isDownloadsExpired}
+            disabled={isDownloadsExpired || !hasDownloadablePhotos}
             className="text-amber-400 hover:text-amber-300 tracking-wider uppercase text-[11px] flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Download className="w-3.5 h-3.5" />
-            {isDownloadsExpired ? 'Descargas expiradas' : 'Descargar colección completa (.zip)'}
+            {isDownloadsExpired
+              ? 'Descargas expiradas'
+              : !hasDownloadablePhotos
+              ? 'Videos disponibles solo para reproducción en línea'
+              : videoCount > 0
+              ? 'Descargar fotografías (.zip · sin videos)'
+              : 'Descargar colección completa (.zip)'}
           </button>
         </div>
       </main>
