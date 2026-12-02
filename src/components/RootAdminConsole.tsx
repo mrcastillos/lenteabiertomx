@@ -50,6 +50,7 @@ import { createDefaultSiteContent, DEFAULT_SITE_CONTENT, saveGalleries, saveSite
 import { emitCloudStatus, formatFirestoreErrorReason } from '../services/cloudFeedback';
 import { PhotographerManager, PhotographerPrefillRequest } from './PhotographerManager';
 import { PlatformPricingManager } from './PlatformPricingManager';
+import { FirebaseAuthBanner } from './FirebaseAuthBanner';
 import { AdminPanel } from './AdminPanel';
 import { ThemedCameraIcon } from './ThemedCameraIcon';
 
@@ -74,6 +75,7 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
   const [copiedManualLink, setCopiedManualLink] = useState(false);
   const [selectedTenantId, setSelectedTenantId] = useState<string>(DEFAULT_TENANT_ID);
   const [prefillFromLead, setPrefillFromLead] = useState<PhotographerPrefillRequest | null>(null);
+  const [firebaseUid, setFirebaseUid] = useState<string | null>(null);
 
   // Live tenant-scoped data for Studio Editor tab
   const selectedTenant = useMemo(
@@ -145,7 +147,7 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
       PLATFORM_INQUIRIES_TENANT_ID
     );
     return () => unsubLeads();
-  }, []);
+  }, [firebaseUid]);
 
   // Load DB stats on entering database tab
   useEffect(() => {
@@ -417,6 +419,11 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
       </header>
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-8">
+        <FirebaseAuthBanner
+          isSuperAdminMode={true}
+          onAuthChanged={(u) => setFirebaseUid(u?.uid || null)}
+        />
+
         {/* TAB 1: PHOTOGRAPHERS & INDEPENDENT SPACES */}
         {activeTab === 'spaces' && (
           <PhotographerManager

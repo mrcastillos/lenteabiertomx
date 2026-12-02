@@ -2,11 +2,15 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   getAuth,
   signInWithPopup,
+  signOut,
+  onAuthStateChanged,
   GoogleAuthProvider,
   User,
 } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
+
+export const SUPER_ADMIN_EMAIL = 'casm830903@gmail.com';
 
 // Initialize Firebase App singleton safely
 let authInstance: any = null;
@@ -35,7 +39,13 @@ async function testConnection() {
 }
 testConnection();
 
-// Configure Google Provider with Drive Scope
+// Basic Google Auth Provider (identity + verified email for Firebase Auth / Firestore rules)
+const basicGoogleProvider = new GoogleAuthProvider();
+basicGoogleProvider.setCustomParameters({
+  prompt: 'select_account',
+});
+
+// Configure Google Provider with Drive Scope (used when importing directly from Google Drive)
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.addScope('https://www.googleapis.com/auth/drive');
 googleProvider.setCustomParameters({
@@ -43,6 +53,30 @@ googleProvider.setCustomParameters({
 });
 
 let cachedAccessToken: string | null = null;
+
+export const signInWithGoogleAuth = async (): Promise<User> => {
+  if (!auth) {
+    throw new Error('Firebase Auth no está inicializado.');
+  }
+  const result = await signInWithPopup(auth, basicGoogleProvider);
+  return result.user;
+};
+
+export const firebaseSignOut = async (): Promise<void> => {
+  if (!auth) return;
+  cachedAccessToken = null;
+  await signOut(auth);
+};
+
+export const subscribeToFirebaseAuth = (
+  callback: (user: User | null) => void
+): (() => void) => {
+  if (!auth) {
+    callback(null);
+    return () => {};
+  }
+  return onAuthStateChanged(auth, callback);
+};
 
 // Sign in with Google (to grant Drive access for photographer backend)
 export const googleSignIn = async (): Promise<{ user: User; accessToken: string } | null> => {

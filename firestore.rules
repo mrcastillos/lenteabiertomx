@@ -1,7 +1,50 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Helper: Safe Document ID validation
+    // ------------------------------------------------------------------
+    // AUTHENTICATION & TENANT OWNERSHIP HELPERS
+    // ------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function authEmailLower() {
+      return ('email' in request.auth.token && request.auth.token.email is string)
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedUser() && authEmailLower() == 'casm830903@gmail.com';
+    }
+
+    function isTenantOwner(tenantId) {
+      return isVerifiedUser() &&
+        tenantId is string &&
+        tenantId.size() >= 1 &&
+        tenantId.size() <= 128 &&
+        exists(/databases/$(database)/documents/photographers/$(tenantId)) &&
+        get(/databases/$(database)/documents/photographers/$(tenantId)).data.email is string &&
+        get(/databases/$(database)/documents/photographers/$(tenantId)).data.email.lower() == authEmailLower();
+    }
+
+    function docTenantId(data) {
+      return ('photographerId' in data && data.photographerId is string && data.photographerId.size() > 0)
+        ? data.photographerId
+        : 'lenteabiertomx';
+    }
+
+    function isTenantOrSuperAdmin(tenantId) {
+      return isSuperAdmin() || isTenantOwner(tenantId);
+    }
+
+    // ------------------------------------------------------------------
+    // FIELD & SCHEMA VALIDATION HELPERS
+    // ------------------------------------------------------------------
     function isValidId(id) {
       return id is string &&
         id.size() >= 1 &&
@@ -9,21 +52,18 @@ service cloud.firestore {
         id.matches('^[a-zA-Z0-9_@.\\-]+$');
     }
 
-    // Helper: Optional string check (absent, null, or bounded string)
     function isOptionalString(data, key, maxLen) {
       return !(key in data) ||
         data[key] == null ||
         (data[key] is string && data[key].size() <= maxLen);
     }
 
-    // Helper: Optional list check (absent, null, or bounded list)
     function isOptionalList(data, key, maxItems) {
       return !(key in data) ||
         data[key] == null ||
         (data[key] is list && data[key].size() <= maxItems);
     }
 
-    // Helper: Email syntax check for client logs & inquiries
     function isValidEmail(val) {
       return val is string &&
         val.size() >= 5 &&
@@ -31,7 +71,6 @@ service cloud.firestore {
         val.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$');
     }
 
-    // Helper: Validate Photographer tenant record
     function isValidPhotographerData(data, photographerId) {
       return data.keys().hasOnly([
           'id', 'slug', 'name', 'brandName', 'email', 'reportEmail',
@@ -62,7 +101,6 @@ service cloud.firestore {
         isOptionalString(data, 'updatedAt', 64);
     }
 
-    // Helper: Validate Gallery payload structure, allowed keys, and boundaries
     function isValidGalleryData(data, galleryId) {
       return data.keys().hasOnly([
           'id', 'photographerId', 'title', 'slug', 'clientName', 'clientEmail', 'eventDate',
@@ -95,7 +133,6 @@ service cloud.firestore {
         (!('displayOrder' in data) || data.displayOrder == null || (data.displayOrder is number && data.displayOrder >= 0));
     }
 
-    // Helper: Validate Admin Notifications read-state object
     function isValidAdminNotifications(data) {
       return !('adminNotifications' in data) ||
         data.adminNotifications == null ||
@@ -107,7 +144,6 @@ service cloud.firestore {
         );
     }
 
-    // Helper: Validate Global Platform Pricing & Discount config object
     function isValidPlatformPricing(data) {
       return !('platformPricing' in data) ||
         data.platformPricing == null ||
@@ -127,7 +163,6 @@ service cloud.firestore {
         );
     }
 
-    // Helper: Validate SiteConfig payload structure and bounds (per tenant)
     function isValidSiteConfig(data, configId) {
       return data.keys().hasOnly([
           'id', 'photographerId', 'galleriesInitialized', 'appearance', 'general', 'hero',
@@ -149,7 +184,6 @@ service cloud.firestore {
         isValidPlatformPricing(data);
     }
 
-    // Helper: Validate UserProfile payload and block reserved visible admin IDs/names
     function isValidUserProfile(data, userId) {
       let lowerId = userId.lower();
       let lowerName = ('name' in data && data.name is string) ? data.name.lower() : '';
@@ -191,22 +225,44 @@ service cloud.firestore {
         isOptionalList(data, 'assignedGalleries', 200);
     }
 
-    // Deny-all default fallback for unknown collections
+    // ------------------------------------------------------------------
+    // DEFAULT DENY
+    // ------------------------------------------------------------------
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // Photographers Directory: Multi-tenant site registry, Drive keys, and validity dates
+    // Photographers Directory: Publicly readable for routing; Super Admin manages tenants & validity;
+    // tenant owners may only update their own non-billing studio profile/Drive fields.
     match /photographers/{photographerId} {
       allow read: if true;
-      allow create, update: if isValidId(photographerId) && isValidPhotographerData(request.resource.data, photographerId);
-      allow delete: if isValidId(photographerId) && photographerId != 'lenteabiertomx';
+      allow create: if isValidId(photographerId) &&
+        isSuperAdmin() &&
+        isValidPhotographerData(request.resource.data, photographerId);
+      allow update: if isValidId(photographerId) &&
+        isValidPhotographerData(request.resource.data, photographerId) &&
+        (
+          isSuperAdmin() ||
+          (
+            isTenantOwner(photographerId) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'name', 'brandName', 'phone', 'whatsapp', 'instagramHandle',
+              'location', 'driveScriptUrl', 'driveApiKey', 'notes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(photographerId) &&
+        isSuperAdmin() &&
+        photographerId != 'lenteabiertomx';
     }
 
-    // Galleries: Public read; strictly typed writes & bounded +1 atomic viewsCount increments
+    // Galleries: Public portfolio & PIN portal reads; ONLY verified tenant owner or Super Admin
+    // may create, edit, or delete galleries. Public clients may only increment viewsCount by +1.
     match /galleries/{galleryId} {
       allow read: if true;
-      allow create: if isValidId(galleryId) && isValidGalleryData(request.resource.data, galleryId);
+      allow create: if isValidId(galleryId) &&
+        isValidGalleryData(request.resource.data, galleryId) &&
+        isTenantOrSuperAdmin(docTenantId(request.resource.data));
       allow update: if isValidId(galleryId) && (
         (
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewsCount']) &&
@@ -218,21 +274,44 @@ service cloud.firestore {
             request.resource.data.viewsCount <= resource.data.viewsCount + 1
           )
         ) ||
-        isValidGalleryData(request.resource.data, galleryId)
+        (
+          isValidGalleryData(request.resource.data, galleryId) &&
+          (
+            isSuperAdmin() ||
+            (
+              isTenantOwner(docTenantId(resource.data)) &&
+              docTenantId(request.resource.data) == docTenantId(resource.data)
+            )
+          )
+        )
       );
-      allow delete: if isValidId(galleryId);
+      allow delete: if isValidId(galleryId) &&
+        isTenantOrSuperAdmin(docTenantId(resource.data));
     }
 
-    // Site Config (CMS): Per-photographer document ('main' for default, tenantId for others), protected against deletion of 'main'
+    // Site Config (CMS & Platform Pricing): Public reads for rendering; strictly protected writes.
     match /siteConfig/{configId} {
       allow read: if true;
-      allow create, update: if isValidId(configId) && isValidSiteConfig(request.resource.data, configId);
-      allow delete: if isValidId(configId) && configId != 'main';
+      allow create, update: if isValidId(configId) &&
+        isValidSiteConfig(request.resource.data, configId) &&
+        (
+          configId == 'platform_pricing'
+            ? isSuperAdmin()
+            : (
+                configId == 'main'
+                  ? isSuperAdmin()
+                  : isTenantOrSuperAdmin(configId)
+              )
+        );
+      allow delete: if isValidId(configId) &&
+        configId != 'main' &&
+        configId != 'platform_pricing' &&
+        isSuperAdmin();
     }
 
-    // Client Inquiries / Cotizaciones: Strict anti-spam schema on create, immutable afterwards
+    // Client Inquiries / Leads: Public create with strict schema; ONLY tenant owner or Super Admin may read/delete.
     match /inquiries/{inquiryId} {
-      allow read: if true;
+      allow read: if isTenantOrSuperAdmin(docTenantId(resource.data));
       allow create: if isValidId(inquiryId) &&
         request.resource.data.keys().hasOnly([
           'id', 'photographerId', 'clientName', 'email', 'phone', 'serviceType',
@@ -258,12 +337,13 @@ service cloud.firestore {
         request.resource.data.createdAt.size() >= 1 &&
         request.resource.data.createdAt.size() <= 64;
       allow update: if false;
-      allow delete: if isValidId(inquiryId);
+      allow delete: if isValidId(inquiryId) &&
+        isTenantOrSuperAdmin(docTenantId(resource.data));
     }
 
-    // Download Audit Logs: Strict key allowlist & valid email check, append-only
+    // Download Audit Logs: Clients may append download records; ONLY tenant owner or Super Admin may read/delete.
     match /downloadLogs/{logId} {
-      allow read: if true;
+      allow read: if isTenantOrSuperAdmin(docTenantId(resource.data));
       allow create: if isValidId(logId) &&
         request.resource.data.keys().hasOnly([
           'id', 'photographerId', 'galleryId', 'galleryTitle', 'photoId', 'photoTitle',
@@ -289,12 +369,13 @@ service cloud.firestore {
         request.resource.data.timestamp.size() >= 1 &&
         request.resource.data.timestamp.size() <= 64;
       allow update: if false;
-      allow delete: if isValidId(logId);
+      allow delete: if isValidId(logId) &&
+        isTenantOrSuperAdmin(docTenantId(resource.data));
     }
 
-    // Favorites Audit Logs: Strict key allowlist & valid email check, append-only
+    // Favorites Audit Logs: Clients may append favorite records; ONLY tenant owner or Super Admin may read/delete.
     match /favoriteLogs/{logId} {
-      allow read: if true;
+      allow read: if isTenantOrSuperAdmin(docTenantId(resource.data));
       allow create: if isValidId(logId) &&
         request.resource.data.keys().hasOnly([
           'id', 'photographerId', 'galleryId', 'galleryTitle', 'photoId', 'photoTitle',
@@ -321,14 +402,34 @@ service cloud.firestore {
         request.resource.data.timestamp.size() >= 1 &&
         request.resource.data.timestamp.size() <= 64;
       allow update: if false;
-      allow delete: if isValidId(logId);
+      allow delete: if isValidId(logId) &&
+        isTenantOrSuperAdmin(docTenantId(resource.data));
     }
 
-    // User Profiles: Validated schemas & key allowlists, blocking reserved admin docs
+    // User Profiles: Protected PII & credentials — ONLY tenant owner, Super Admin, or matching verified user may read;
+    // ONLY tenant owner or Super Admin may create, update, or delete.
     match /users/{userId} {
-      allow read: if true;
-      allow create, update: if isValidId(userId) && isValidUserProfile(request.resource.data, userId);
-      allow delete: if isValidId(userId);
+      allow read: if isTenantOrSuperAdmin(docTenantId(resource.data)) ||
+        (
+          isVerifiedUser() &&
+          ('email' in resource.data) &&
+          resource.data.email is string &&
+          resource.data.email.lower() == authEmailLower()
+        );
+      allow create: if isValidId(userId) &&
+        isValidUserProfile(request.resource.data, userId) &&
+        isTenantOrSuperAdmin(docTenantId(request.resource.data));
+      allow update: if isValidId(userId) &&
+        isValidUserProfile(request.resource.data, userId) &&
+        (
+          isSuperAdmin() ||
+          (
+            isTenantOwner(docTenantId(resource.data)) &&
+            docTenantId(request.resource.data) == docTenantId(resource.data)
+          )
+        );
+      allow delete: if isValidId(userId) &&
+        isTenantOrSuperAdmin(docTenantId(resource.data));
     }
   }
 }

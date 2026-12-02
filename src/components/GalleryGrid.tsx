@@ -31,10 +31,9 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const dynamicCategories = ['Todas', ...getStoredCategories()];
 
-  // Only show public galleries on the main public portfolio, private ones are accessed in Client Portal!
+  // Only show public galleries on the main public portfolio, private ones are accessed exclusively in Client Portal!
   const filtered = galleries.filter((g) => {
-    // If it's explicitly marked as private, keep it exclusive to the Client Portal unless searched by name
-    if (g.isPrivate && !searchQuery.trim()) {
+    if (g.isPrivate) {
       return false;
     }
     const matchesCategory = selectedCategory === 'Todas' || g.category.toLowerCase() === selectedCategory.toLowerCase();

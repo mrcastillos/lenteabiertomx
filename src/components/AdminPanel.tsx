@@ -119,6 +119,7 @@ import { emitCloudStatus, formatFirestoreErrorReason } from '../services/cloudFe
 import { THEME_PRESETS, DEFAULT_APPEARANCE } from '../utils/themePresets';
 import { ThemedCameraIcon } from './ThemedCameraIcon';
 import { googleSignIn, getAccessToken } from '../services/firebase';
+import { FirebaseAuthBanner } from './FirebaseAuthBanner';
 
 interface AdminPanelProps {
   galleries: Gallery[];
@@ -271,6 +272,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const studioHandle = (cmsContent.contact?.instagramHandle || activeTenant?.instagramHandle || '').trim();
   const studioHandleAt = studioHandle ? (studioHandle.startsWith('@') ? studioHandle : `@${studioHandle}`) : '@estudio.foto';
   const studioIgUrl = `https://instagram.com/${studioHandleAt.replace(/^@/, '')}`;
+  const [firebaseUid, setFirebaseUid] = useState<string | null>(null);
 
   useEffect(() => {
     setUserList(getStoredUsers(tenantId));
@@ -304,7 +306,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       unsubFavorites();
       unsubInquiries();
     };
-  }, [tenantId]);
+  }, [tenantId, firebaseUid]);
 
   useEffect(() => {
     if (siteContent) {
@@ -1107,6 +1109,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           )}
         </div>
       </div>
+
+      {!isSuperAdmin && (
+        <FirebaseAuthBanner
+          expectedEmail={activeTenant?.email || cmsContent.contact?.email}
+          isSuperAdminMode={false}
+          onAuthChanged={(u) => setFirebaseUid(u?.uid || null)}
+        />
+      )}
 
       {/* Tab switcher */}
       <div className="flex flex-wrap items-center gap-2 bg-[#141518] p-1.5 rounded-2xl border border-white/5 text-xs uppercase font-mono tracking-wider mb-8">

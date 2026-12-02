@@ -11,7 +11,7 @@ import {
   query,
   where,
 } from 'firebase/firestore';
-import { db, auth } from './firebase';
+import { db, auth, SUPER_ADMIN_EMAIL } from './firebase';
 import {
   Gallery,
   SiteContentConfig,
@@ -129,13 +129,18 @@ export function subscribeToPhotographers(
     collRef,
     async (snapshot) => {
       try {
+        const isAuthSuperAdmin =
+          (auth?.currentUser?.email || '').trim().toLowerCase() === SUPER_ADMIN_EMAIL;
+
         if (snapshot.empty) {
           if (snapshot.metadata.fromCache) return;
 
-          const seed = sanitizePayload(DEFAULT_PRIMARY_PHOTOGRAPHER);
-          await setDoc(doc(db, 'photographers', DEFAULT_PRIMARY_PHOTOGRAPHER.id), seed, {
-            merge: true,
-          }).catch(() => {});
+          if (isAuthSuperAdmin) {
+            const seed = sanitizePayload(DEFAULT_PRIMARY_PHOTOGRAPHER);
+            await setDoc(doc(db, 'photographers', DEFAULT_PRIMARY_PHOTOGRAPHER.id), seed, {
+              merge: true,
+            }).catch(() => {});
+          }
           saveStoredPhotographers([DEFAULT_PRIMARY_PHOTOGRAPHER]);
           onUpdate([DEFAULT_PRIMARY_PHOTOGRAPHER]);
           return;
@@ -155,11 +160,13 @@ export function subscribeToPhotographers(
         );
         if (!hasDefault) {
           list.unshift(DEFAULT_PRIMARY_PHOTOGRAPHER);
-          setDoc(
-            doc(db, 'photographers', DEFAULT_PRIMARY_PHOTOGRAPHER.id),
-            sanitizePayload(DEFAULT_PRIMARY_PHOTOGRAPHER),
-            { merge: true }
-          ).catch(() => {});
+          if (isAuthSuperAdmin) {
+            setDoc(
+              doc(db, 'photographers', DEFAULT_PRIMARY_PHOTOGRAPHER.id),
+              sanitizePayload(DEFAULT_PRIMARY_PHOTOGRAPHER),
+              { merge: true }
+            ).catch(() => {});
+          }
         }
 
         list.sort((a, b) => {
@@ -427,14 +434,16 @@ export function subscribeToGalleries(
             ...g,
             photographerId: DEFAULT_TENANT_ID,
           }));
-          for (const g of seeded) {
-            await setDoc(doc(db, 'galleries', g.id), sanitizePayload(g));
+          if (auth?.currentUser) {
+            for (const g of seeded) {
+              await setDoc(doc(db, 'galleries', g.id), sanitizePayload(g)).catch(() => {});
+            }
+            await setDoc(
+              doc(db, 'siteConfig', 'main'),
+              { galleriesInitialized: true },
+              { merge: true }
+            ).catch(() => {});
           }
-          await setDoc(
-            doc(db, 'siteConfig', 'main'),
-            { galleriesInitialized: true },
-            { merge: true }
-          ).catch(() => {});
           onUpdate(seeded);
           return;
         }
@@ -557,16 +566,18 @@ export function subscribeToSiteContent(
         if (docSnap.metadata.fromCache) {
           return;
         }
-        try {
-          const initial = sanitizePayload({
-            ...baseDefaults,
-            id: docId,
-            photographerId: tenantId,
-            galleriesInitialized: true,
-          });
-          await setDoc(docRef, initial, { merge: true });
-        } catch (e) {
-          console.warn('Error auto-seeding siteConfig:', e);
+        if (auth?.currentUser) {
+          try {
+            const initial = sanitizePayload({
+              ...baseDefaults,
+              id: docId,
+              photographerId: tenantId,
+              galleriesInitialized: true,
+            });
+            await setDoc(docRef, initial, { merge: true });
+          } catch (e) {
+            console.warn('Error auto-seeding siteConfig:', e);
+          }
         }
         onUpdate(baseDefaults);
         return;
@@ -691,22 +702,26 @@ export function subscribeToPlatformPricing(
       if (!docSnap.exists()) {
         if (docSnap.metadata.fromCache) return;
         const seeded = normalizePlatformPricingConfig(DEFAULT_PLATFORM_PRICING_CONFIG);
-        try {
-          await setDoc(
-            docRef,
-            sanitizePayload({
-              id: PLATFORM_PRICING_DOC_ID,
-              photographerId: '__platform__',
-              platformPricing: {
-                ...seeded,
+        const isAuthSuperAdmin =
+          (auth?.currentUser?.email || '').trim().toLowerCase() === SUPER_ADMIN_EMAIL;
+        if (isAuthSuperAdmin) {
+          try {
+            await setDoc(
+              docRef,
+              sanitizePayload({
+                id: PLATFORM_PRICING_DOC_ID,
+                photographerId: '__platform__',
+                platformPricing: {
+                  ...seeded,
+                  updatedAt: new Date().toISOString(),
+                },
                 updatedAt: new Date().toISOString(),
-              },
-              updatedAt: new Date().toISOString(),
-            }),
-            { merge: true }
-          );
-        } catch (err) {
-          console.warn('Error auto-seeding platform pricing:', err);
+              }),
+              { merge: true }
+            );
+          } catch (err) {
+            console.warn('Error auto-seeding platform pricing:', err);
+          }
         }
         saveStoredPlatformPricing(seeded);
         onUpdate(seeded);
@@ -1040,7 +1055,9 @@ export function subscribeToUsers(
               ...DEFAULT_PHOTOGRAPHER_PROFILE,
               photographerId: DEFAULT_TENANT_ID,
             });
-            await setDoc(doc(db, 'users', initialUser.id), initialUser);
+            if (auth?.currentUser) {
+              await setDoc(doc(db, 'users', initialUser.id), initialUser).catch(() => {});
+            }
             onUpdate([initialUser]);
           } else {
             onUpdate([]);
@@ -1052,7 +1069,9 @@ export function subscribeToUsers(
         snapshot.forEach((docSnap) => {
           const userData = docSnap.data() as UserProfile;
           if (isLegacyVisibleAdminUser(userData)) {
-            deleteDoc(doc(db, 'users', docSnap.id)).catch(() => {});
+            if (auth?.currentUser) {
+              deleteDoc(doc(db, 'users', docSnap.id)).catch(() => {});
+            }
             return;
           }
           if (belongsToTenant(userData.photographerId, tenantId)) {

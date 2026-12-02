@@ -70,6 +70,7 @@ import {
   resolveTenantFromList,
   setActiveTenantId,
 } from './services/tenantService';
+import { firebaseSignOut, subscribeToFirebaseAuth } from './services/firebase';
 import { DEFAULT_APPEARANCE, getReadableContrastColor, isLightColor } from './utils/themePresets';
 import { ThemePresetContext } from './components/ThemedCameraIcon';
 import { attachGlobalShutterClickListener } from './utils/shutterSound';
@@ -114,6 +115,7 @@ export default function App() {
   const [currentUser, setUser] = useState<UserProfile | null>(() => getCurrentUser());
   const [isAdmin, setIsAdmin] = useState<boolean>(() => isAdminLoggedIn(activeTenantId));
   const [isSuperAdmin, setIsSuperAdmin] = useState<boolean>(() => isSuperAdminLoggedIn());
+  const [firebaseUid, setFirebaseUid] = useState<string | null>(null);
   const [siteContent, setSiteContent] = useState<SiteContentConfig>(() => getStoredSiteContent());
   const [platformPricing, setPlatformPricing] = useState<PlatformPricingConfig>(() =>
     getStoredPlatformPricing()
@@ -182,10 +184,15 @@ export default function App() {
       setPhotographersSyncedFromCloud(true);
     });
 
+    const unsubFirebaseAuth = subscribeToFirebaseAuth((fbUser) => {
+      setFirebaseUid(fbUser?.uid || null);
+    });
+
     return () => {
       detachShutterListener();
       window.removeEventListener('popstate', handlePopState);
       unsubPhotographers();
+      unsubFirebaseAuth();
     };
   }, []);
 
@@ -241,17 +248,21 @@ export default function App() {
       activeTenant
     );
 
-    const unsubUsers = subscribeToUsers((cloudUsers) => {
-      if (cloudUsers) {
-        saveStoredUsers(cloudUsers, activeTenantId);
-        const fresh = getCurrentUser();
-        if (fresh) setUser(fresh);
-      }
-    }, activeTenantId);
+    const unsubUsers = firebaseUid
+      ? subscribeToUsers((cloudUsers) => {
+          if (cloudUsers) {
+            saveStoredUsers(cloudUsers, activeTenantId);
+            const fresh = getCurrentUser();
+            if (fresh) setUser(fresh);
+          }
+        }, activeTenantId)
+      : () => {};
 
-    const unsubFavoriteLogs = subscribeToFavoriteLogs((cloudFavLogs) => {
-      setFavoriteLogs(cloudFavLogs);
-    }, activeTenantId);
+    const unsubFavoriteLogs = firebaseUid
+      ? subscribeToFavoriteLogs((cloudFavLogs) => {
+          setFavoriteLogs(cloudFavLogs);
+        }, activeTenantId)
+      : () => {};
 
     flushPendingCloudLogs(true).catch(() => {});
 
@@ -263,6 +274,7 @@ export default function App() {
     };
   }, [
     activeTenantId,
+    firebaseUid,
     tenantResolution.isPlatformRoot,
     tenantResolution.isManualPage,
     tenantResolution.notFound,
@@ -728,6 +740,7 @@ export default function App() {
     setPreviewRootLanding(false);
     setAdminLoggedIn(false, activeTenantId);
     setSuperAdminLoggedIn(false);
+    firebaseSignOut().catch(() => {});
     if (currentTab === 'admin' && !tenantResolution.isPlatformRoot) {
       replaceAppHistoryState(
         {
@@ -849,6 +862,7 @@ export default function App() {
           }}
           brandName="StudioPhoto"
           tenantId={DEFAULT_TENANT_ID}
+          isPlatformRoot={true}
         />
         <CloudSyncToast />
       </>
@@ -1172,6 +1186,8 @@ export default function App() {
         logoUrl={siteContent.general?.logoIconUrl}
         brandName={siteContent.general?.brandName || activeTenant.brandName}
         tenantId={activeTenantId}
+        authorizedEmail={activeTenant.email}
+        isPlatformRoot={false}
       />
 
       {/* Direct Shared Link PIN Unlock Modal (when opening a private gallery URL directly) */}

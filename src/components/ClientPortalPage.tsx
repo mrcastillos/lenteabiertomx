@@ -37,16 +37,22 @@ export const ClientPortalPage: React.FC<ClientPortalPageProps> = ({
       return;
     }
 
-    // Match gallery by accessPin (PIN de apertura de la galería) or downloadPin or clientEmail or slug
-    const match = galleries.find(
-      (g) =>
-        (g.accessPin && g.accessPin.toLowerCase() === cleanPin.toLowerCase()) ||
-        (g.downloadPin && g.downloadPin.toLowerCase() === cleanPin.toLowerCase()) ||
-        (g.clientEmail && g.clientEmail.toLowerCase() === cleanPin.toLowerCase()) ||
-        g.slug.toLowerCase().includes(cleanPin.toLowerCase()) ||
-        g.id.toLowerCase() === cleanPin.toLowerCase() ||
-        (g.clientName && g.clientName.toLowerCase().includes(cleanPin.toLowerCase()))
-    );
+    // Match gallery strictly by accessPin, downloadPin, exact clientEmail (if no accessPin), or exact slug/id (if no accessPin)
+    const lowerClean = cleanPin.toLowerCase();
+    const match = galleries.find((g) => {
+      if (g.accessPin && g.accessPin.trim()) {
+        return (
+          g.accessPin.trim().toLowerCase() === lowerClean ||
+          Boolean(g.downloadPin && g.downloadPin.trim().toLowerCase() === lowerClean)
+        );
+      }
+      return (
+        Boolean(g.downloadPin && g.downloadPin.trim().toLowerCase() === lowerClean) ||
+        Boolean(g.clientEmail && g.clientEmail.trim().toLowerCase() === lowerClean) ||
+        g.slug.toLowerCase() === lowerClean ||
+        g.id.toLowerCase() === lowerClean
+      );
+    });
 
     if (match) {
       setError(false);
