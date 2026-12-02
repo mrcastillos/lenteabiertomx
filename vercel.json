@@ -4,5 +4,19 @@
       "source": "/((?!api/|assets/|.*\\..*).*)",
       "destination": "/index.html"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/newsletter-digest?slot=morning",
+      "schedule": "0 15 * * *"
+    },
+    {
+      "path": "/api/newsletter-digest?slot=afternoon",
+      "schedule": "0 20 * * *"
+    },
+    {
+      "path": "/api/newsletter-digest?slot=evening",
+      "schedule": "0 2 * * *"
+    }
   ]
 }

@@ -225,6 +225,46 @@ service cloud.firestore {
         isOptionalList(data, 'assignedGalleries', 200);
     }
 
+    function isOptionalCount(data, key) {
+      return !(key in data) ||
+        data[key] == null ||
+        (data[key] is number && data[key] >= 0 && data[key] <= 100000000);
+    }
+
+    function isValidStudioActivity(data, activityId) {
+      return data.keys().hasOnly([
+          'photographerId', 'inquiriesCount', 'downloadsCount', 'favoritesCount',
+          'lastInquiryAt', 'lastDownloadAt', 'lastFavoriteAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll(['photographerId', 'updatedAt']) &&
+        data.photographerId == activityId &&
+        isOptionalCount(data, 'inquiriesCount') &&
+        isOptionalCount(data, 'downloadsCount') &&
+        isOptionalCount(data, 'favoritesCount') &&
+        isOptionalString(data, 'lastInquiryAt', 64) &&
+        isOptionalString(data, 'lastDownloadAt', 64) &&
+        isOptionalString(data, 'lastFavoriteAt', 64) &&
+        data.updatedAt is string &&
+        data.updatedAt.size() >= 1 &&
+        data.updatedAt.size() <= 64;
+    }
+
+    function isValidMonotonicPulseField(newData, oldData, field) {
+      return !(field in newData) ||
+        newData[field] == null ||
+        (
+          (field in oldData && oldData[field] is number)
+            ? (newData[field] >= oldData[field] && newData[field] <= oldData[field] + 1)
+            : (newData[field] >= 0 && newData[field] <= 1)
+        );
+    }
+
+    function isValidInitialPulseField(newData, field) {
+      return !(field in newData) ||
+        newData[field] == null ||
+        (newData[field] >= 0 && newData[field] <= 1);
+    }
+
     // ------------------------------------------------------------------
     // DEFAULT DENY
     // ------------------------------------------------------------------
@@ -430,6 +470,33 @@ service cloud.firestore {
         );
       allow delete: if isValidId(userId) &&
         isTenantOrSuperAdmin(docTenantId(resource.data));
+    }
+
+    // Studio Activity Pulse (Strictly Zero-PII): Aggregate counts & timestamps per studio for backend digests.
+    match /studioActivity/{photographerId} {
+      allow list: if true;
+      allow get: if isValidId(photographerId);
+      allow create: if isValidId(photographerId) &&
+        isValidStudioActivity(request.resource.data, photographerId) &&
+        isValidInitialPulseField(request.resource.data, 'inquiriesCount') &&
+        isValidInitialPulseField(request.resource.data, 'downloadsCount') &&
+        isValidInitialPulseField(request.resource.data, 'favoritesCount') &&
+        (
+          photographerId == '__platform__' ||
+          photographerId == 'lenteabiertomx' ||
+          exists(/databases/$(database)/documents/photographers/$(photographerId))
+        );
+      allow update: if isValidId(photographerId) &&
+        isValidStudioActivity(request.resource.data, photographerId) &&
+        request.resource.data.photographerId == resource.data.photographerId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'photographerId', 'inquiriesCount', 'downloadsCount', 'favoritesCount',
+          'lastInquiryAt', 'lastDownloadAt', 'lastFavoriteAt', 'updatedAt'
+        ]) &&
+        isValidMonotonicPulseField(request.resource.data, resource.data, 'inquiriesCount') &&
+        isValidMonotonicPulseField(request.resource.data, resource.data, 'downloadsCount') &&
+        isValidMonotonicPulseField(request.resource.data, resource.data, 'favoritesCount');
+      allow delete: if isValidId(photographerId) && isSuperAdmin();
     }
   }
 }

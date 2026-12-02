@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { GalleryGrid } from './components/GalleryGrid';
@@ -7,14 +7,27 @@ import { BiographyPage } from './components/BiographyPage';
 import { ContactPage } from './components/ContactPage';
 import { ClientPortalPage } from './components/ClientPortalPage';
 import { UserProfilePage } from './components/UserProfilePage';
-import { AdminPanel } from './components/AdminPanel';
 import { AuthModal } from './components/AuthModal';
 import { AdminAuthModal } from './components/AdminAuthModal';
 import { InstagramFeed } from './components/InstagramFeed';
 import { PlatformRootPage } from './components/PlatformRootPage';
-import { RootAdminConsole } from './components/RootAdminConsole';
-import { PhotographerManualPage } from './components/PhotographerManualPage';
 import { CloudSyncToast } from './components/CloudSyncToast';
+
+const AdminPanel = lazy(() =>
+  import('./components/AdminPanel').then((m) => ({ default: m.AdminPanel }))
+);
+const RootAdminConsole = lazy(() =>
+  import('./components/RootAdminConsole').then((m) => ({ default: m.RootAdminConsole }))
+);
+const PhotographerManualPage = lazy(() =>
+  import('./components/PhotographerManualPage').then((m) => ({ default: m.PhotographerManualPage }))
+);
+
+const LazyViewFallback = (
+  <div className="min-h-[60vh] flex items-center justify-center bg-[#0c0d0e] text-zinc-400 text-xs font-mono uppercase tracking-widest">
+    Cargando panel...
+  </div>
+);
 import {
   Gallery,
   UserProfile,
@@ -814,7 +827,9 @@ export default function App() {
   if (tenantResolution.isManualPage) {
     return (
       <>
-        <PhotographerManualPage />
+        <Suspense fallback={LazyViewFallback}>
+          <PhotographerManualPage />
+        </Suspense>
         <CloudSyncToast />
       </>
     );
@@ -824,21 +839,23 @@ export default function App() {
     if (isSuperAdmin && !previewRootLanding) {
       return (
         <>
-          <RootAdminConsole
-            photographers={photographers}
-            platformPricing={platformPricing}
-            onSavePlatformPricing={async (nextPricing) => {
-              const saved = await savePlatformPricingToCloud(nextPricing);
-              setPlatformPricing(saved);
-              emitCloudStatus({
-                type: 'success',
-                title: 'Planes y descuentos actualizados',
-                message: 'Los nuevos precios ya están visibles en studiophotomx.vercel.app.',
-              });
-            }}
-            onLockAdmin={handleLockAdmin}
-            onPreviewLanding={() => setPreviewRootLanding(true)}
-          />
+          <Suspense fallback={LazyViewFallback}>
+            <RootAdminConsole
+              photographers={photographers}
+              platformPricing={platformPricing}
+              onSavePlatformPricing={async (nextPricing) => {
+                const saved = await savePlatformPricingToCloud(nextPricing);
+                setPlatformPricing(saved);
+                emitCloudStatus({
+                  type: 'success',
+                  title: 'Planes y descuentos actualizados',
+                  message: 'Los nuevos precios ya están visibles en studiophotomx.vercel.app.',
+                });
+              }}
+              onLockAdmin={handleLockAdmin}
+              onPreviewLanding={() => setPreviewRootLanding(true)}
+            />
+          </Suspense>
           <CloudSyncToast />
         </>
       );
@@ -1101,18 +1118,20 @@ export default function App() {
 
             {currentTab === 'admin' && (
               isAdmin ? (
-                <AdminPanel
-                  galleries={galleries}
-                  onSaveGalleries={handleSaveGalleries}
-                  onDeleteGallery={handleDeleteGallery}
-                  onPreviewGallery={handleSelectGallery}
-                  onLockAdmin={handleLockAdmin}
-                  onSaveSiteContent={handleSaveSiteContent}
-                  siteContent={siteContent}
-                  isSuperAdmin={isSuperAdmin}
-                  activeTenant={activeTenant}
-                  photographers={photographers}
-                />
+                <Suspense fallback={LazyViewFallback}>
+                  <AdminPanel
+                    galleries={galleries}
+                    onSaveGalleries={handleSaveGalleries}
+                    onDeleteGallery={handleDeleteGallery}
+                    onPreviewGallery={handleSelectGallery}
+                    onLockAdmin={handleLockAdmin}
+                    onSaveSiteContent={handleSaveSiteContent}
+                    siteContent={siteContent}
+                    isSuperAdmin={isSuperAdmin}
+                    activeTenant={activeTenant}
+                    photographers={photographers}
+                  />
+                </Suspense>
               ) : (
                 <div className="max-w-md mx-auto px-4 py-24 text-center space-y-5">
                   <div className="w-16 h-16 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto overflow-hidden">

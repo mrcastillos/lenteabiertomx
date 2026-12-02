@@ -1,282 +1,244 @@
-# StudioPhoto · Plataforma Multi-Fotógrafo de Portafolios, Galerías & Entrega Privada
+# StudioPhoto · Plataforma SaaS Multi-Fotógrafo de Portafolios, Galerías & Entrega Privada
 
 [![Vercel Deployment](https://img.shields.io/badge/Deploy-Vercel-black?style=for-the-badge&logo=vercel)](https://studiophotomx.vercel.app)
 [![React 19](https://img.shields.io/badge/React-19.0-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.x-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
-[![Firebase Firestore](https://img.shields.io/badge/Cloud_Firestore-Sync-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)](https://firebase.google.com/)
+[![Firebase Auth & Firestore](https://img.shields.io/badge/Firebase-Auth_%26_Firestore-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)](https://firebase.google.com/)
 [![Instagram](https://img.shields.io/badge/@lente.abierto.mx-E4405F?style=for-the-badge&logo=instagram&logoColor=white)](https://instagram.com/lente.abierto.mx)
 
-Plataforma editorial multi-fotógrafo en **[https://studiophotomx.vercel.app](https://studiophotomx.vercel.app)** diseñada originalmente para **Lente Abierto MX** (`@lente.abierto.mx`, dirigida por **Martín Castillo**) y escalada para alojar múltiples fotógrafos y estudios independientes bajo rutas limpias (`studiophotomx.vercel.app/martin`, `studiophotomx.vercel.app/rafael`, `studiophotomx.vercel.app/lenteabiertomx`).
+**Tu propio estudio fotográfico profesional en la nube, listo para entregar galerías con marca de agua, cobrar por tu trabajo y enamorar a cada cliente.**
 
-Con una arquitectura moderna, limpia y 100% responsiva (móvil, tablet y escritorio), cada fotógrafo dispone de su propio espacio aislado con sincronización en tiempo real en **Firebase Cloud Firestore**, credenciales propias de **Google Drive** (API Key o Apps Script), fechas de vigencia (`validFrom` / `validUntil`), enlaces compartibles por colección y fotografía, portafolio PDF descargable con código QR, marcas de agua dinámicas y un CMS completo personalizable desde el navegador.
+**[StudioPhoto](https://studiophotomx.vercel.app)** nació como la plataforma editorial de **Lente Abierto MX** (`@lente.abierto.mx`, dirigida por **Martín Castillo**) y evolucionó en una arquitectura **SaaS Multi-Fotógrafo** donde cada estudio obtiene su propia URL limpia (`studiophotomx.vercel.app/<tu-estudio>` o dominio personalizado), sincronización en tiempo real en **Cloud Firestore**, acceso seguro con **Google / Firebase Auth**, importación directa desde **Google Drive**, **Portafolio PDF con QR sin IA**, **Boletín SMTP automático de actividad**, y un **CMS completo** personalizable desde el navegador.
 
-🌐 **Plataforma en Producción:** [https://studiophotomx.vercel.app](https://studiophotomx.vercel.app)  
-📸 **Estudio Fundador:** [https://studiophotomx.vercel.app/lenteabiertomx](https://studiophotomx.vercel.app/lenteabiertomx)  
-📞 **Contacto Directo:** +52 777 374 3420 · `casm830903@gmail.com`
+🌐 **Plataforma & Planes de Lanzamiento (50% OFF):** [https://studiophotomx.vercel.app](https://studiophotomx.vercel.app)  
+📸 **Estudio Fundador en Vivo:** [https://studiophotomx.vercel.app/lenteabiertomx](https://studiophotomx.vercel.app/lenteabiertomx)  
+📞 **Contrataciones y Demos:** +52 777 374 3420 · `casm830903@gmail.com`
 
 ---
 
 ## 📑 Tabla de Contenidos
 
-1. [Visión General & Filosofía](#-visión-general--filosofía)
-2. [Arquitectura de Base de Datos & Reglas Anti-Spam](#-arquitectura-de-base-de-datos--reglas-anti-spam)
-3. [Características Principales](#-características-principales)
-   - [1. Navegación Editorial & Historial Nativo del Navegador](#-1-navegación-editorial--historial-nativo-del-navegador)
-   - [2. Galerías Editoriales, Encuadre Íntegro, Ordenamiento, Vistas y Favoritos](#-2-galerías-editoriales-encuadre-íntegro-ordenamiento-vistas-y-favoritos)
-   - [3. Exportador de Portafolio Profesional en PDF (Sin IA, con Fecha Viva & QR)](#-3-exportador-de-portafolio-profesional-en-pdf-sin-ia-con-fecha-viva--qr)
-   - [4. Campanita de Notificaciones en Tiempo Real Sincronizada en la Nube](#-4-campanita-de-notificaciones-en-tiempo-real-sincronizada-en-la-nube)
-   - [5. Enlaces Compartibles Directos y Fechas de Vigencia](#-5-enlaces-compartibles-directos-y-fechas-de-vigencia)
-   - [6. Portal Privado de Clientes, Descargas (.JPG / .ZIP), Validación 10 Dígitos & Auditoría](#-6-portal-privado-de-clientes-descargas-jpg--zip-validación-10-dígitos--auditoría)
-   - [7. Seguridad Anticopia & Marcas de Agua Avanzadas](#-7-seguridad-anticopia--marcas-de-agua-avanzadas)
-   - [8. Sincronización Inteligente con Google Drive](#-8-sincronización-inteligente-con-google-drive)
-   - [9. CMS Completo, Instagram Oficial, Temas & Footer Fijo](#-9-cms-completo-instagram-oficial-temas--footer-fijo)
-4. [Estructura del Proyecto](#-estructura-del-proyecto)
-5. [Stack Tecnológico](#-stack-tecnológico)
-6. [Instalación y Desarrollo Local](#-instalación-y-desarrollo-local)
-7. [Despliegue y Publicación](#-despliegue-y-publicación)
-8. [Seguridad, Usuarios & Super Administrador Secreto](#-seguridad-usuarios--super-administrador-secreto)
-9. [Contacto & Autor](#-contacto--autor)
+1. [¿Por qué contratar tu espacio en StudioPhoto?](#-por-qué-contratar-tu-espacio-en-studiophoto)
+2. [Planes Flexibles, Promoción de Lanzamiento & Gestión Dinámica](#-planes-flexibles-promoción-de-lanzamiento--gestión-dinámica)
+3. [Manual Privado del Fotógrafo & Guía de API Key](#-manual-privado-del-fotógrafo--guía-de-api-key)
+4. [Boletín Automático por Espacio vía SMTP (Mañana, Tarde y Noche)](#-boletín-automático-por-espacio-vía-smtp-mañana-tarde-y-noche)
+5. [Arquitectura de Base de Datos, Firebase Auth & Protección Anti-Spam](#-arquitectura-de-base-de-datos-firebase-auth--protección-anti-spam)
+6. [Todas las Funcionalidades del Estudio](#-todas-las-funcionalidades-del-estudio)
+7. [Estructura del Proyecto](#-estructura-del-proyecto)
+8. [Stack Tecnológico](#-stack-tecnológico)
+9. [Variables de Entorno, Despliegue en Vercel & Desarrollo Local](#-variables-de-entorno-despliegue-en-vercel--despliegue-local)
+10. [Contacto & Autor](#-contacto--autor)
 
 ---
 
-## 🌟 Visión General & Filosofía
+## 🎯 ¿Por qué contratar tu espacio en StudioPhoto?
 
-**Lente Abierto MX** es una plataforma de entrega fotográfica de autor que documenta bodas de destino, retratos editoriales, deportes y arquitectura mexicana en luz natural en destinos como **Cuernavaca, CDMX, Oaxaca, San Miguel de Allende y Riviera Maya**.
+La mayoría de los fotógrafos pagan suscripciones costosas en inglés o entregan enlaces genéricos de Drive donde sus fotos pierden prestigio y control. **StudioPhoto** reúne todo tu flujo comercial y de entrega en un solo espacio bajo tu propia marca:
 
-La plataforma otorga al estudio **independencia total** frente a suscripciones de terceros, permitiendo:
-
-- Presentar directamente la **Biografía** al abrir el sitio, seguida de **Galerías**, **Portal Clientes** y **Contacto**.
-- Persistir todos los cambios y registros (logotipo, favicon, textos, temas, usuarios, orden de galerías, publicaciones de Instagram, auditoría de descargas, favoritos y estado de notificaciones leídas) en **Cloud Firestore**, con alertas visuales en pantalla (verde/rojo) que confirman o advierten ante cualquier fallo de guardado.
-- Entregar colecciones completas con PIN de apertura, PIN de descarga, fecha de expiración automática, solicitud de PIN por WhatsApp y enlace directo (`?galeria=...`).
-- Importar y re-sincronizar carpetas desde **Google Drive** en un clic sin almacenar pesados archivos RAW en la base de datos.
-- Generar en segundos un **Portafolio Editorial en PDF** listo para enviar a clientes y wedding planners sin depender de servicios de IA externos.
+- **URL Independiente o Dominio Propio:** Tu marca en `studiophotomx.vercel.app/tu-estudio` (o tu propio dominio) con logotipo, favicon, colores, biografía, equipo técnico y paquetes editables al instante.
+- **Cero Costos de Almacenamiento en Fotos Pesadas:** Importa y re-sincroniza carpetas completas directamente desde tu **Google Drive** en un clic (`🔄 Actualizar desde Drive`), conservando los originales en tu nube y mostrando galerías rápidas y protegidas.
+- **Entrega Privada con Doble PIN y Vigencia:** PIN de apertura para colecciones confidenciales, PIN independiente para descargas `.JPG` / `.ZIP` en máxima resolución, solicitud de PIN por WhatsApp y fecha de expiración automática.
+- **Control Total de Clientes (Leads, Descargas y Favoritos):** Cada descarga y fotografía marcada como favorita ❤️ queda auditada con nombre, correo y teléfono verificado a 10 dígitos, lista para exportar a CSV o copiar para **Adobe Lightroom**.
+- **Portafolio Editorial en PDF con QR en Segundos:** Genera un PDF profesional listo para enviar a novios, marcas o wedding planners sin depender de herramientas externas de IA.
 
 ---
 
-## ☁️ Arquitectura de Base de Datos & Reglas Anti-Spam
+## 💎 Planes Flexibles, Promoción de Lanzamiento & Gestión Dinámica
 
-Toda la plataforma opera sincronizada en tiempo real con **Firebase Cloud Firestore** (`onSnapshot`), utilizando respaldo local y cola de reintento automático (`flushPendingCloudLogs`) para garantizar que ningún registro de descarga o favorito se pierda ante caídas temporales de red:
+La página principal (`studiophotomx.vercel.app`) presenta una vitrina comercial orientada a la conversión con **4 planes sin complicaciones** y **50% de descuento de lanzamiento hasta el 31 de diciembre**:
 
-| Colección Firestore | Función |
+| Plan | Vigencia | Precio Regular | Lanzamiento (50% OFF) |
+| :--- | :--- | :---: | :---: |
+| **Mensual** | 1 mes | $298 MXN | **$149 MXN** |
+| **Trimestral** | 3 meses | $798 MXN | **$399 MXN** *(~$133/mes)* |
+| **Semestral** *(Recomendado)* | 6 meses | $1,490 MXN | **$745 MXN** *(~$124/mes)* |
+| **Anual** | 12 meses | $2,690 MXN | **$1,345 MXN** *(~$112/mes)* |
+
+### Control Dinámico desde la Consola Master (`Planes y Descuentos`)
+El Super Administrador no necesita editar código ni volver a desplegar para ajustar campañas comerciales:
+- **Editor en Vivo (`PlatformPricingManager`):** Cambia costos base por plan, textos de la sección, beneficios y nombre de la promoción en tiempo real sobre `siteConfig/platform_pricing`.
+- **Descuento Programable por Vigencia:** Activa o desactiva descuentos porcentuales con fecha límite (`validUntil`). Al expirar la fecha, la plataforma vuelve automáticamente al precio regular.
+- **Solicitudes Directas con Cálculo Vivo:** Al seleccionar un plan, el formulario de contratación calcula el precio final, el ahorro y la etiqueta vigente y registra el lead en la Consola Master.
+
+---
+
+## 📖 Manual Privado del Fotógrafo & Guía de API Key
+
+Para acompañar a cada fotógrafo que contrata su espacio sin saturar la interfaz pública de sus clientes:
+
+- **Ruta Directa Compartible (`/manual`):** Página editorial privada oculta de la barra de navegación y del buscador público (`studiophotomx.vercel.app/manual`), diseñada para enviarse únicamente por WhatsApp o correo a nuevos estudios contratados.
+- **Pestaña Integrada en el Backend (`Manual`):** Cada fotógrafo autenticado también tiene acceso permanente al manual dentro de su propio panel administrativo (y en la Consola Master).
+- **Contenido Práctico Paso a Paso:**
+  1. Cómo obtener y restringir de forma segura su **Google Drive API Key** en Google Cloud Console (`Google Drive API`).
+  2. Cómo compartir carpetas en Drive e importar cientos de fotos con un clic (o usar Apps Script).
+  3. Uso completo de marcas de agua (`WatermarkCanvas`), PIN de apertura/descarga, vigencias, CMS visual, temas de temporada, favoritos y exportación de Portafolio PDF.
+
+---
+
+## 📬 Boletín Automático por Espacio vía SMTP (Mañana, Tarde y Noche)
+
+Implementado 100% en servidor (`/api/newsletter-digest.ts` + Vercel Cron Jobs) sin saturar la bandeja del fotógrafo:
+
+- **3 Resúmenes Programados al Día (`America/Mexico_City`):**
+  - **Mañana (`09:00` h):** Agrupa la actividad ocurrida desde las 20:00 h de la noche anterior.
+  - **Tarde (`14:00` h):** Agrupa la actividad desde las 09:00 h.
+  - **Noche (`20:00` h):** Agrupa la actividad desde las 14:00 h.
+- **Respeto Estricto a Horarios de Descanso (`22:00 – 08:59` h):** Bloqueo automático nocturno en el servidor; cualquier movimiento nocturno se incluye limpiamente en el boletín de las 09:00 h.
+- **Solo si Hay Actualizaciones:** Cada estudio activo recibe su boletín únicamente cuando registra novedades en su ventana (cotizaciones, descargas, favoritos, galerías nuevas/editadas, cambios en CMS o solicitudes de contratación en el portal principal para el Super Admin).
+- **Cero Exposición de Datos Personales:** El boletín consulta únicamente métricas y marcas de tiempo no personales (`studioActivity`), enviando el enlace seguro para ver los datos completos dentro del panel autenticado.
+
+---
+
+## 🛡️ Arquitectura de Base de Datos, Firebase Auth & Protección Anti-Spam
+
+Toda la plataforma opera en tiempo real con **Firebase Authentication** y **Cloud Firestore** (`onSnapshot` + cola de reintentos `flushPendingCloudLogs`), blindada bajo reglas estrictas:
+
+| Colección Firestore | Función & Aislamiento |
 | :--- | :--- |
-| `photographers` | Directorio maestro multi-fotógrafo: nombre, marca, ruta URL (`slug`), dominio propio opcional, fechas de vigencia (`validFrom`, `validUntil`), interruptor `active`, contacto independiente y credenciales de Google Drive (`driveApiKey` / `driveScriptUrl`). |
-| `galleries` | Colecciones fotográficas aisladas por `photographerId`, orden manual (`displayOrder`), metadatos, URLs de portada/fotos, marcas de agua, PINs, `viewsCount` y fecha de expiración (`expiresAt`). |
-| `siteConfig` (`main` o `<photographerId>`) | Configuración individual del CMS por estudio: logotipo, favicon, SEO, textos del footer, biografía, principios, equipo técnico, Instagram, contacto, costos, tema visual y estado de notificaciones `adminNotifications`. |
-| `users` | Cuentas registradas por estudio (`photographerId`): fotógrafo titular, colaboradores, editores, asistentes y clientes. |
-| `inquiries` | Bandeja de cotizaciones enviadas desde Contacto, filtradas por `photographerId` (y solicitudes de espacio en `__platform__`). |
-| `downloadLogs` | Auditoría en tiempo real de descargas individuales y `.ZIP` por estudio (`photographerId`). |
-| `favoriteLogs` | Registro en vivo de fotografías marcadas como favoritas ❤️ por estudio (`photographerId`). |
+| `photographers` | Directorio maestro por estudio (`slug`, dominio personalizado, `validFrom`/`validUntil`, `active`, credenciales Drive y `reportEmail`). Solo el Super Admin crea/borra; cada dueño edita únicamente su perfil operativo. |
+| `galleries` | Colecciones aisladas por `photographerId`, orden manual (`displayOrder`), marca de agua, PINs, `viewsCount` (+1 acotado) y `expiresAt`. Galerías privadas ocultas del catálogo y buscador público. |
+| `siteConfig` | CMS independiente por estudio (`main` para fundador, `<photographerId>` para tenants y `platform_pricing` para precios/descuentos globales). |
+| `inquiries` | Cotizaciones por estudio y leads de contratación (`__platform__`). Lectura exclusiva del estudio propietario o Super Admin. |
+| `downloadLogs` / `favoriteLogs` | Auditoría en vivo de descargas (`.JPG`/`.ZIP`) y favoritos ❤️. Lectura bloqueada al público; solo accesible al dueño del espacio o Super Admin. |
+| `studioActivity` | Contadores y timestamps **100% libres de PII** (`inquiriesCount`, `downloadsCount`, `favoritesCount`) con incremento monotónico (`+1`) para disparar boletines sin exponer datos de clientes. |
+| `users` | Cuentas y roles del estudio (`fotografo`, `colaborador`, `asistente`, `editor`, `cliente`) protegidos contra lectura pública. |
 
-### Reglas de Seguridad (`firestore.rules`), Esquema (`firebase-blueprint.json`) y Anti-Spam
-- **Arquitectura Multi-Fotógrafo sin Pérdida de Datos:** La raíz `/` aloja la portada de StudioPhoto y el Panel Maestro del Super Administrador, mientras `/lenteabiertomx` conserva automáticamente todas las colecciones históricas y `siteConfig/main` de Lente Abierto MX. Cada nuevo fotógrafo dado de alta desde el Panel Maestro obtiene su propio sitio en `studiophotomx.vercel.app/<slug>` completamente aislado y con vigencia programable.
-- **Listas Blancas Estrictas (`keys().hasOnly(...)`) en Todas las Colecciones:** `firestore.rules` bloquea campos no declarados, inyecciones de propiedades ocultas y documentos inflados en `photographers`, `galleries`, `siteConfig`, `inquiries`, `downloadLogs`, `favoriteLogs` y `users`, además de proteger `photographers/lenteabiertomx` y `siteConfig/main` contra borrado accidental.
-- **Validación Estricta de Correo, Teléfono y Límites:** Validación por expresión regular de correo electrónico en servidor (`firestore.rules`) y cliente, validación obligatoria de teléfono numérico de **10 dígitos**, estado inicial forzado `status == 'nuevo'` en cotizaciones, campo trampa invisible anti-bots (*honeypot*) y enfriamiento anti-duplicados en formularios y registros de descarga.
-- **Protección de Integridad & Cuota:** Bloqueo total de borrado sobre `siteConfig/main`, límite acotado (`+1` por actualización) en el contador `viewsCount`, tope en arreglos de notificaciones (`<= 300` IDs) y proxy `/api/download` protegido contra URLs privadas o locales.
-- **Notificaciones de Guardado (`CloudSyncToast`):** Ventana emergente verde cuando los cambios o registros se sincronizan con éxito en Firestore y alerta roja detallada en caso de error de conexión o permisos.
+### Capas Anti-Spam, Compresión & Hardening
+- **Firebase Auth con Google Sign-In (`email_verified == true`):** El acceso al Backend y a la Consola Master valida el correo verificado contra el titular del estudio (`isTenantOwner`) o Super Admin (`isSuperAdmin`).
+- **Honeypot Invisible + Enfriamiento Anti-Flood:** Los formularios públicos de contacto y contratación incluyen campos trampa invisibles para bots y bloqueo temporal entre envíos consecutivos.
+- **Validación Estricta en Servidor (`firestore.rules`) y Cliente:** Listas blancas de llaves (`keys().hasOnly`), regex de correo válido, teléfono obligatorio de **10 dígitos numéricos**, tamaño máximo de campos y bloqueo de URLs privadas/locales (anti-SSRF) en `/api/download`.
+- **Compresión y Carga Diferida (`Code Splitting`):** Los paneles administrativos (`AdminPanel`, `RootAdminConsole`, `PhotographerManualPage`), `jsPDF`, `JSZip`, `Firebase` e íconos se dividen en *chunks* independientes con minificación `esbuild`, compresión CSS y eliminación de código muerto/debug en producción; las imágenes subidas al CMS se comprimen automáticamente en cliente (`imageCompressor.ts`).
 
 ---
 
-## ✨ Características Principales
+## ✨ Todas las Funcionalidades del Estudio
 
-### 1. Navegación Editorial & Historial Nativo del Navegador
-- **Inicio Directo en Biografía:** Al entrar al portal (o hacer clic en el logotipo), el visitante ve primero la semblanza profesional, fotografía de autor, principios de trabajo, sección editable de **Equipo & Tecnologías de Alta Gama** y publicaciones.
-- **Botones Atrás / Adelante Reales (`pushState` + `popstate`):** Navegar entre secciones (`Biografía`, `Galerías`, `Portal Clientes`, `Contacto`, `Perfil`, `Backend`), abrir o cerrar una galería y abrir o cerrar el visor Lightbox se sincroniza con el historial del navegador y el gesto "Atrás" en celulares, sin saturar el historial al pasar de una fotografía a otra dentro del visor.
-- **Identidad Visual Unificada:** El logotipo y favicon configurados en el CMS se reflejan automáticamente en la barra superior, pie de página, ventana de inicio de sesión, modal de descarga con PIN, acceso administrativo, portal de clientes y encabezado de cada galería.
-
-### 2. Galerías Editoriales, Encuadre Íntegro, Ordenamiento, Vistas y Favoritos
-- **Portadas Íntegras y Clicables (`object-contain` + Visor Directo):** Tanto las tarjetas del catálogo como el banner principal de cada galería muestran la fotografía completa respetando su proporción original sobre un halo ambiental difuminado. Al hacer clic sobre la fotografía de portada dentro de una galería, se abre directamente en el visor de alta definición.
-- **Cabecera Editorial Responsiva:** Barra editorial limpia de tres zonas debajo de la portada (marca, título principal y botón *"Ver galería"*), descripción y metadatos sin encimarse sobre la fotografía.
-- **Ordenamiento Manual de Colecciones (`displayOrder`):** Desde el panel de Backend puedes subir o bajar el orden en que aparecen tus galerías en el catálogo público.
-- **Ordenamiento Rápido de Fotografías:** Dentro de cada galería y dentro del mismo visor **Lightbox**, los clientes pueden ordenar al instante por **Orden original**, **Más recientes**, **Más antiguas**, **Nombre A–Z** o **Aleatorio** (con botón de mezcla).
-- **Indicadores en Tiempo Real:** Cada colección muestra sus insignias de privacidad (🔒), marca de agua (🛡️), **contador de vistas único por sesión (👁️)** y **contador en vivo de fotografías favoritas (❤️)** sincronizado con Firestore.
-- **Visor Lightbox Inmersivo:** Pantalla completa, navegación por teclado o flechas, selección de favoritos, ficha técnica **EXIF** condicional y **nombre discreto centrado debajo de cada fotografía**.
-
-### 3. Exportador de Portafolio Profesional en PDF (Sin IA, con Fecha Viva & QR)
-Disponible directamente en la cabecera del Backend mediante el botón **`Exportar Portafolio (PDF)`**:
-- **100% Determinista y Offline-Ready:** Generado con **jsPDF + Canvas + QRCode**, sin llamadas ni costos de IA.
-- **Dos Estilos Editoriales:** Tema **Oscuro Editorial** (para pantallas y envío por WhatsApp/correo) y **Claro Imprimible** (fondo blanco optimizado para impresión física).
-- **Fecha Actual Automática:** Inserta dinámicamente el mes y año vigentes en portada y contraportada.
-- **Contenido Completo del Estudio:** Portada con fotografía principal y logotipo, semblanza y biografía del fotógrafo, principios de trabajo, equipo y tecnología, selección customizable de galerías con fotografías proporcionales sin deformación ni recortes, guía de paquetes/inversión configurable, datos de contacto **clicables** (WhatsApp, Instagram, correo y web) y **código QR escaneable** hacia el portafolio digital.
-
-### 4. Campanita de Notificaciones en Tiempo Real Sincronizada en la Nube
-Integrada en el encabezado del panel **Backend**:
-- **Centro Unificado de Alertas:** Agrupa automáticamente las últimas **descargas** (individuales y `.ZIP`), **favoritos** ❤️ marcados por clientes y **cotizaciones** recibidas en Contacto, con miniatura de la foto y tiempo relativo.
-- **Limpieza Sincronizada entre Navegadores y Dispositivos:** El estado de notificaciones leídas (`clearedBeforeMs` y `readIds`) se guarda en Firestore (`siteConfig/main.adminNotifications`), de modo que al marcar leídas o eliminar notificaciones en una computadora o celular, permanecen limpias al iniciar sesión en cualquier otro navegador o dispositivo.
-
-### 5. Enlaces Compartibles Directos (Galería y Fotografía Exacta) y Vigencia
-- **URL Directa por Galería (`?galeria=<slug-o-id>`) y por Fotografía (`&foto=<id>`):** Desde la vista de galería se comparte el enlace de la colección completa; al pulsar **Compartir** dentro del visor **Lightbox**, se copia el enlace directo de la fotografía exacta que se está visualizando.
-- **Desbloqueo Automático por Enlace Privado:** Si alguien abre el enlace directo de una colección o fotografía privada con PIN de apertura, se muestra automáticamente un modal de desbloqueo con el logotipo del estudio antes de revelar exactamente esa vista.
-- **Fecha de Expiración Opcional:** Al crear o editar una galería puedes definir una fecha límite (con atajos de **+30 días**, **+90 días**, fecha manual o **Sin límite**). Al vencer la vigencia, los clientes siguen viendo la galería con marca de agua en pantalla, pero se deshabilitan automáticamente las descargas individuales y en `.ZIP`.
-
-### 6. Portal Privado de Clientes, Descargas (.JPG / .ZIP), Validación 10 Dígitos & Auditoría
-- **100% Confidencial:** Las claves PIN nunca se exponen en el frontend público.
-- **Validación Estricta de Datos de Contacto:** Al registrarse, marcar una fotografía como favorita, descargar fotos o enviar una cotización en Contacto, el sistema valida nombre completo, correo electrónico válido y número telefónico estricto de **10 dígitos numéricos** (bloqueando letras, espacios o correos en el campo teléfono).
-- **Solicitud Directa de PIN por WhatsApp:** En el modal de descarga, si un visitante del portafolio aún no cuenta con el PIN de descarga, puede hacer clic en *"Si no tienes PIN, solicítalo aquí"* para abrir WhatsApp con un mensaje prellenado indicando exactamente la galería o foto solicitada.
-- **Descarga Individual y Masiva `.ZIP`:** Empaquetado limpio en máxima resolución en el cliente con **JSZip** y registro automático en Firestore con protección antiduplicados.
-- **Tabla de Descargas Responsiva y Sin Recortes:** Vista optimizada en el Backend con fecha/hora compacta y columnas adaptativas para visualizar siempre **Tipo** y **Archivo** completos sin recortes horizontales.
-- **Miniaturas en Descargas y Favoritos + Salto Directo:** Tanto en la pestaña **Descargas** como en **Favoritos** del Backend, las fotografías individuales muestran su miniatura y al hacer clic abren directamente la fotografía exacta dentro de su galería y visor Lightbox.
-- **Herramientas de Laboratorio:** Copiado en un clic de la lista exacta de archivos seleccionados para buscarlos en **Adobe Lightroom**, contacto por WhatsApp al cliente y exportación a CSV.
-
-### 7. Seguridad Anticopia & Marcas de Agua Avanzadas
-- **Motor Canvas Dinámico (`WatermarkCanvas`):** Protección visual no destructiva sobre las pruebas en pantalla, configurable por galería con:
-  - Texto personalizado (ej. `LENTE ABIERTO MX`).
-  - **Tamaño:** `XS`, `S`, `M`, `L` y `XL`.
-  - **Posición (8 modos):** Centro, patrón diagonal repetido, aleatoria, esquinas superior/inferior izquierda/derecha y centro inferior.
-  - **Color personalizado y transparencia graduable**, con vista previa en vivo en el editor.
-- **Bloqueos Preventivos:** Inhabilitación de clic derecho y arrastre de imágenes en galerías y visor.
-
-### 8. Sincronización Inteligente con Google Drive
-- **Importación Directa sin Sobrecargar la Base:** Los metadatos y referencias ligeras de imagen apuntan a Google Drive (mediante Google Apps Script o cuenta autorizada de Google Drive dentro del backend), optimizando el uso de almacenamiento en Firestore para cientos de galerías.
-- **Botón `🔄 Actualizar desde Drive`:** Disponible en cada galería registrada dentro del backend para detectar automáticamente fotografías agregadas, actualizadas o eliminadas en la carpeta de Drive origen.
-
-### 9. CMS Completo, Instagram Oficial, Temas & Footer Fijo
-Todo el sitio es personalizable desde **Backend → Personalizar Sitio (CMS)**:
-- **Identidad, SEO y Marca:** Nombre de marca, eslogan, título `<title>`, meta descripción, subida o URL de **Logotipo** y **Favicon**, además de textos editables del **Footer** y leyenda de seguridad.
-- **Publicaciones Oficiales de Instagram (`@lente.abierto.mx`):** Administra tarjetas reales con el enlace directo de cada publicación de Instagram (`postUrl`), pie de foto, imagen personalizada (optimizada automáticamente) o selector directo de cualquier foto de tus galerías. Al hacer clic en una tarjeta del sitio, el visitante abre la publicación exacta en Instagram.
-- **Apariencia & Temas de Temporada con Viñetas Adaptativas:** Selector instantáneo de paletas de temporada (Oscuro Editorial, Blanco Galería, Navidad, Halloween, San Valentín, Primavera) y selectores individuales de color para fondo, tarjetas, tipografía, títulos y acentos. Incluye un compendio propio de iconos vectoriales fotográficos (cámara, obturador, cámara vintage y lente) que cambian visualmente según el tema activo (por ejemplo, gorrito de Santa en Navidad o gotas de sangre en Halloween).
-- **Sonido de Obturador (1 Shot) con Control en Pie de Página:** Retroalimentación sonora sutil y nítida de un disparo único de obturador mecánico generada localmente con Web Audio API al interactuar con botones, tarjetas y fotografías, con botón dedicado para silenciar o reactivar en el pie de página.
-- **Biografía & Equipo Técnico:** Edición completa de retrato, cita principal, trayectoria, principios de trabajo, publicaciones y tarjetas dinámicas de **Equipo & Tecnologías de Alta Gama**.
-- **Contacto, Paquetes & Footer Fijo:** Teléfono, WhatsApp, Instagram, ubicación, editor dinámico de paquetes e inversión y enlaces fijos de **Biografía**, **Instagram** y **WhatsApp** en la barra de derechos reservados del pie de página.
+1. **Navegación Editorial & Historial Nativo (`pushState` / `popstate`):** Inicio directo en Biografía, navegación sincronizada con el botón *Atrás* en móviles y escritorio sin saturar el historial en el visor Lightbox.
+2. **Galerías Editoriales Íntegras (`object-contain`):** Portadas sin recortes sobre halo ambiental difuminado, clicables en alta resolución, orden manual de galerías y 5 modos rápidos de ordenamiento de fotos.
+3. **Exportador de Portafolio PDF (Sin IA, con QR):** Tema Oscuro Editorial o Claro Imprimible, fecha viva, selección de colecciones, tarifas editables y código QR escaneable.
+4. **Campanita de Notificaciones Sincronizada en la Nube:** Agrupa descargas, favoritos y cotizaciones con estado de lectura persistido entre dispositivos.
+5. **Enlaces Directos Compartibles (`?galeria=...&foto=...`):** Desbloqueo automático por PIN al abrir enlaces privados y deshabilitación automática de descargas al vencer la vigencia de la galería.
+6. **Motor de Marcas de Agua (`WatermarkCanvas`) & Anticopia:** 8 estilos/posiciones, 5 tamaños (`XS`–`XL`), color y opacidad en vivo, más bloqueo preventivo de clic derecho y arrastre.
+7. **Sincronización con Google Drive:** Compatible con **Drive API Key v3**, **Apps Script** y OAuth opcional.
+8. **CMS Completo, Instagram Oficial & Temas de Temporada:** Presets instantáneos (Oscuro Editorial, Blanco Galería, Navidad, Halloween, San Valentín, Primavera), iconos vectoriales temáticos y sonido opcional de obturador mecánico en el footer.
 
 ---
 
 ## 📁 Estructura del Proyecto
 
 ```text
-lenteabiertomx/
-├── .github/
-│   └── workflows/
-│       └── deploy.yml                  # Despliegue automático a GitHub Pages
+studiophoto/
 ├── api/
-│   └── download.ts                     # Endpoint serverless seguro para descarga limpia de archivos
-├── firebase-blueprint.json             # Definición estructural de colecciones Firestore
-├── firestore.rules                     # Reglas de seguridad, validación y anti-spam de Cloud Firestore
-├── vercel.json                         # Reescritura SPA para rutas multi-fotógrafo en Vercel
-├── src/
-│   ├── components/
-│   │   ├── AdminAuthModal.tsx          # Acceso validado al panel Backend
-│   │   ├── AdminNotificationBell.tsx   # Campanita de notificaciones sincronizada en Firestore
-│   │   ├── AdminPanel.tsx              # Panel completo (Galerías, Drive, CMS, Temas, Usuarios, Descargas, Favoritos)
-│   │   ├── AuthModal.tsx               # Registro e inicio de sesión directo contra la base de datos
-│   │   ├── BiographyPage.tsx           # Página de inicio con biografía, principios y equipo técnico
-│   │   ├── ClientPortalPage.tsx        # Portal privado de acceso por PIN
-│   │   ├── CloudSyncToast.tsx          # Alertas de estado de guardado en Firestore (verde/rojo)
-│   │   ├── ContactPage.tsx             # Contacto, WhatsApp directo, tarifas y formulario anti-spam
-│   │   ├── FavoriteAuthModal.tsx       # Registro obligatorio con teléfono de 10 dígitos al marcar favoritos
-│   │   ├── Footer.tsx                  # Pie de página dinámico con enlaces fijos (Biografía, Instagram, WhatsApp)
-│   │   ├── GalleryGrid.tsx             # Catálogo público con encuadre íntegro, orden manual, filtros y vigencia
-│   │   ├── GalleryView.tsx             # Vista editorial de galería, ordenamiento rápido, descargas y compartir
-│   │   ├── InstagramFeed.tsx           # Carrusel oficial @lente.abierto.mx con enlace directo por publicación
-│   │   ├── Navbar.tsx                  # Barra de navegación unificada (Biografía, Galerías, Portal, Contacto)
-│   │   ├── PhotoLightbox.tsx           # Visor de alta definición con zoom, ordenamiento, EXIF y descarga
-│   │   ├── PhotographerManager.tsx     # Consola Super Admin para alta, vigencias, rutas y Drive keys por fotógrafo
-│   │   ├── PinModal.tsx                # Verificación de PIN, validación de 10 dígitos, WhatsApp y log de descargas
-│   │   ├── PortfolioExportModal.tsx    # Configurador modal para exportar el Portafolio PDF del estudio
-│   │   ├── UserProfilePage.tsx         # Perfil editable de usuario y colecciones asignadas
-│   │   └── WatermarkCanvas.tsx         # Motor de renderizado de marcas de agua en tiempo real
-│   ├── services/
-│   │   ├── cloudFeedback.ts            # Emisor global de alertas de éxito/error de sincronización
-│   │   ├── firebase.ts                 # Inicialización de Firebase App, Firestore y acceso Drive
-│   │   ├── firestoreSync.ts            # Suscripciones en vivo aisladas por fotógrafo y utilidades Super Admin
-│   │   ├── googleDrive.ts              # Lector Drive v3 API Key / Apps Script / OAuth y extracción de fotos
-│   │   ├── portfolioPdfGenerator.ts    # Generador editorial de portafolio PDF con jsPDF + QRCode
-│   │   ├── storage.ts                  # Estado predeterminado, caché aislada por estudio, vigencia y logs
-│   │   ├── tenantService.ts            # Enrutamiento studiophotomx.vercel.app/<slug>, vigencia y aislamiento
-│   │   ├── userService.ts              # Gestión de usuarios en BD, sesiones por sitio y Super Admin
-│   │   └── zipDownloader.ts            # Generación cliente de archivos .ZIP con JSZip
-│   ├── utils/
-│   │   ├── imageCompressor.ts          # Compresión optimizada para portadas, logotipos y publicaciones
-│   │   └── themePresets.ts             # Presets de temas de temporada y contraste CSS
-│   ├── types/
-│   │   └── index.ts                    # Interfaces TypeScript del dominio completo
-│   ├── App.tsx                         # Router principal, historial del navegador y tema global
-│   ├── index.css                       # Tailwind CSS v4 y variables CSS dinámicas de tema
-│   └── main.tsx                        # Punto de entrada React 19
-├── index.html                          # Plantilla HTML principal y metadatos SEO
-├── package.json                        # Dependencias optimizadas y scripts (dev, build, lint)
-├── tsconfig.json                       # Configuración de TypeScript
-└── vite.config.ts                      # Configuración de Vite con chunks comprimidos y proxy seguro
+│   ├── download.ts                     # Proxy serverless seguro para descarga .JPG sin CORS (anti-SSRF)
+│   └── newsletter-digest.ts            # Boletín SMTP automático por estudio (3 horarios, descanso y solo novedades)
+├── firebase-applet-config.json         # Configuración del proyecto Firebase / Firestore
+├── firebase-blueprint.json             # Esquema estructural sincronizado de colecciones Firestore
+├── firestore.rules                     # Reglas hardened con Firebase Auth, aislamiento multi-tenant y anti-spam
+├── vercel.json                         # Reescritura SPA multi-estudio y 3 Cron Jobs diarios (09:00, 14:00, 20:00 CDMX)
+├── .env.example                        # Plantilla de variables SMTP y CRON_SECRET para producción
+└── src/
+    ├── components/
+    │   ├── AdminAuthModal.tsx          # Inicio de sesión administrativo con Google (Firebase Auth) y respaldo
+    │   ├── AdminNotificationBell.tsx   # Campanita de alertas en tiempo real sincronizada en Firestore
+    │   ├── AdminPanel.tsx              # Backend completo por estudio (Galerías, Drive, CMS, Temas, Manual, Auditoría)
+    │   ├── AuthModal.tsx               # Acceso y registro de clientes/equipo
+    │   ├── BiographyPage.tsx           # Portada editorial de estudio (Biografía, Principios, Equipo Técnico)
+    │   ├── ClientPortalPage.tsx        # Portal privado por PIN de apertura (protegido contra adivinación parcial)
+    │   ├── CloudSyncToast.tsx          # Feedback visual de sincronización en nube
+    │   ├── ContactPage.tsx             # Cotizaciones con honeypot anti-spam, 10 dígitos y WhatsApp directo
+    │   ├── FavoriteAuthModal.tsx       # Registro validado al marcar favoritos ❤️
+    │   ├── FirebaseAuthBanner.tsx      # Recordatorio de vinculación Google Auth para escrituras protegidas
+    │   ├── Footer.tsx                  # Pie dinámico con control de sonido de obturador y enlaces fijos
+    │   ├── GalleryGrid.tsx             # Catálogo público (excluye galerías privadas de búsquedas públicas)
+    │   ├── GalleryView.tsx             # Vista editorial, ordenamiento rápido, favoritos y descarga .ZIP/.JPG
+    │   ├── InstagramFeed.tsx           # Carrusel oficial de publicaciones de Instagram
+    │   ├── Navbar.tsx                  # Barra de navegación editorial responsiva
+    │   ├── PhotoLightbox.tsx           # Visor HD con zoom, EXIF, favoritos y enlace directo por foto
+    │   ├── PhotographerManager.tsx     # Gestión de fotógrafos, rutas, vigencias y Drive keys
+    │   ├── PhotographerManualPage.tsx  # Manual del Fotógrafo (/manual oculta y pestaña interna) + guía API Key
+    │   ├── PinModal.tsx                # Validación de PIN de descarga, WhatsApp y registro en Firestore
+    │   ├── PlatformPricingManager.tsx  # Editor en vivo de precios, vigencias y descuentos por lanzamiento
+    │   ├── PlatformRootPage.tsx        # Landing comercial de StudioPhoto con planes y contratación anti-spam
+    │   ├── PortfolioExportModal.tsx    # Exportador de Portafolio Profesional en PDF con QR
+    │   ├── RootAdminConsole.tsx        # Consola Master del Super Admin (Estudios, Planes, Manual, BD)
+    │   ├── ThemedCameraIcon.tsx        # Iconos vectoriales adaptativos según tema de temporada
+    │   ├── UserProfilePage.tsx         # Perfil editable y colecciones asignadas
+    │   └── WatermarkCanvas.tsx         # Motor Canvas de marcas de agua en tiempo real
+    ├── services/
+    │   ├── cloudFeedback.ts            # Emisor global de alertas de nube
+    │   ├── firebase.ts                 # Firebase App, Firestore y Google Auth (login seguro + Drive OAuth opcional)
+    │   ├── firestoreSync.ts            # Sincronización multi-tenant + registro sin PII en studioActivity
+    │   ├── googleDrive.ts              # Lector Drive API Key v3 / Apps Script / OAuth
+    │   ├── platformPricingService.ts   # Cálculo dinámico de precios, ahorros y vigencia de promociones
+    │   ├── portfolioPdfGenerator.ts    # Generador PDF determinista (jsPDF + QRCode)
+    │   ├── storage.ts                  # Caché local aislada por estudio y cola de reintentos
+    │   ├── tenantService.ts            # Enrutamiento /<slug>, /manual, dominios propios y vigencias
+    │   ├── userService.ts              # Sesiones por espacio y control de acceso
+    │   └── zipDownloader.ts            # Empaquetado masivo .ZIP en navegador
+    ├── utils/
+    │   ├── imageCompressor.ts          # Compresión automática de imágenes para CMS y portadas
+    │   ├── shutterSound.ts             # Síntesis local Web Audio API de disparo de obturador
+    │   └── themePresets.ts             # Paletas de temporada y contraste dinámico
+    ├── types/index.ts                  # Tipado estricto TypeScript
+    ├── App.tsx                         # Router principal con carga diferida (React.lazy) para paneles admin
+    └── main.tsx                        # Punto de entrada React 19
 ```
 
 ---
 
 ## 🛠️ Stack Tecnológico
 
-- **Frontend Core:** [React 19](https://react.dev/) + [TypeScript](https://www.typescriptlang.org/)
-- **Bundler & Optimización:** [Vite 8](https://vitejs.dev/) (`esbuild` minificado + `manualChunks` comprimidos)
-- **Base de Datos en Tiempo Real:** [Firebase Cloud Firestore](https://firebase.google.com/)
-- **Estilos & Temas:** [Tailwind CSS v4](https://tailwindcss.com/) + CSS Custom Properties dinámicas
-- **Iconografía:** [Lucide React](https://lucide.dev/)
-- **Exportación PDF & QR:** [jsPDF](https://parall.ax/products/jspdf) + [qrcode](https://github.com/soldair/node-qrcode)
-- **Compresión `.ZIP`:** [JSZip](https://stuk.github.io/jszip/)
-- **Tipografías:** Cormorant Garamond (editorial) y Plus Jakarta Sans / Inter (interfaz)
+- **Frontend:** [React 19](https://react.dev/) + [TypeScript](https://www.typescriptlang.org/) + [Tailwind CSS v4](https://tailwindcss.com/)
+- **Empaquetado y Compresión:** [Vite 8](https://vitejs.dev/) (`esbuild` minificado, `cssMinify`, chunks separados y *code splitting* con `React.lazy`)
+- **Autenticación y Base de Datos:** [Firebase Authentication](https://firebase.google.com/docs/auth) (Google Sign-In) + [Cloud Firestore](https://firebase.google.com/docs/firestore)
+- **Backend Serverless & Boletines:** [Vercel Functions](https://vercel.com/docs/functions) + [Vercel Cron Jobs](https://vercel.com/docs/cron-jobs) + [Nodemailer (SMTP)](https://nodemailer.com/)
+- **PDF, QR & ZIP en Cliente:** [jsPDF](https://parall.ax/products/jspdf) + [qrcode](https://github.com/soldair/node-qrcode) + [JSZip](https://stuk.github.io/jszip/)
 
 ---
 
-## 🚀 Instalación y Desarrollo Local
+## 🚀 Variables de Entorno, Despliegue en Vercel & Desarrollo Local
+
+### 1. Desarrollo Local
 
 Requisitos previos: [Node.js](https://nodejs.org/) v18+ o [Bun](https://bun.sh/).
 
 ```bash
-# 1. Clonar el repositorio
 git clone https://github.com/mrcastillos/lenteabiertomx.git
-
-# 2. Entrar en la carpeta del proyecto
 cd lenteabiertomx
-
-# 3. Instalar dependencias
 npm install   # o bun install
-
-# 4. Iniciar servidor de desarrollo (puerto 3000)
-npm run dev
+npm run dev   # inicia en http://localhost:3000
 ```
 
-### Compilación y Verificación
-
+Verificación de compilación y tipado:
 ```bash
-# Generar compilación optimizada y comprimida para producción en /dist
-npm run build
-
-# Verificar tipos de TypeScript
-npm run lint
+npm run build # genera bundle optimizado y comprimido en /dist
+npm run lint  # verifica tipos TypeScript sin errores
 ```
 
----
+### 2. Despliegue en Vercel + Boletín SMTP Automático
 
-## 🌐 Despliegue y Publicación
-
-### Opción A: Vercel (Recomendado)
-1. Conecta tu repositorio en [Vercel](https://vercel.com) (`Add New... → Project`).
-2. Vercel detecta automáticamente Vite (`npm run build` / `bun run build`, salida `dist`) y la función `/api/download`.
-3. Cada push a la rama `main` despliega automáticamente la nueva versión en vivo.
-
-### Opción B: GitHub Pages
-El repositorio incluye `.github/workflows/deploy.yml`. En GitHub ve a **Settings → Pages → Source** y selecciona **`GitHub Actions`** para compilar y publicar automáticamente.
-
----
-
-## 🔐 Seguridad, Usuarios & Super Administrador Secreto
-
-- **Sin Auto-Login al Entrar:** Al abrir el sitio, ningún usuario aparece con sesión iniciada por defecto. Los visitantes ven el portafolio público limpio y los clientes pueden acceder con su cuenta o PIN sin sesiones pre-cargadas.
-- **Autenticación Basada en la Propia Base de Datos:** El inicio de sesión estándar de usuarios y colaboradores funciona directamente contra la colección `users` en Firestore (usuario/correo y contraseña).
-- **Roles y Gestión de Equipo:** Desde **Backend → Usuarios y Accesos** se pueden crear, editar, asignar galerías y administrar cuentas con roles diferenciados (`fotografo`, `colaborador`, `asistente`, `editor`, `cliente`).
-- **Usuario Secreto Super Administrador (Modo Oculto):** La plataforma cuenta con una **cuenta secreta de Super Administrador oculta** (no listada en el frontend, ni en la tabla de usuarios del backend, ni expuesta en documentos públicos). Sus credenciales son privadas del propietario del proyecto y desbloquean un panel avanzado exclusivo capaz de:
-  - Auditar el uso de documentos y bytes por colección en **Cloud Firestore**.
-  - Vaciar colecciones operativas de la base de datos.
-  - Ejecutar un **restablecimiento total de fábrica** del sitio de forma controlada.
+1. Conecta tu repositorio en [Vercel](https://vercel.com) (`vite build`, salida `dist`).
+2. En **Vercel → Settings → Environment Variables**, agrega:
+   - `SMTP_USER`: Cuenta Gmail desde la que saldrán los boletines (ej. `tucorreo@gmail.com`).
+   - `SMTP_PASS`: **Contraseña de aplicación** de 16 caracteres generada en `myaccount.google.com/apppasswords` (con verificación en 2 pasos activa).
+   - `CRON_SECRET`: Token secreto aleatorio para autorizar las ejecuciones automáticas de `vercel.json`.
+   - *(Opcional)* `SMTP_FROM`: Remitente visible (ej. `StudioPhoto <tucorreo@gmail.com>`), `SMTP_HOST` (por defecto `smtp.gmail.com`) y `SMTP_PORT` (por defecto `465`).
+3. En **Firebase Console → Authentication → Settings → Authorized domains**, asegúrate de tener agregado `studiophotomx.vercel.app` (y tu dominio personalizado si aplica).
+4. Cada *push* a `main` desplegará el sitio, las funciones `/api/download` y `/api/newsletter-digest`, y activará automáticamente los **3 Cron Jobs diarios** (09:00, 14:00 y 20:00 CDMX).
 
 ---
 
 ## 📩 Contacto & Autor
 
 * **Fotógrafo & Director:** Martín Castillo
-* **Marca:** Lente Abierto MX
+* **Marca Fundadora:** Lente Abierto MX
+* **Plataforma Comercial:** [studiophotomx.vercel.app](https://studiophotomx.vercel.app)
 * **Instagram:** [@lente.abierto.mx](https://instagram.com/lente.abierto.mx)
 * **WhatsApp:** [+52 777 374 3420](https://wa.me/527773743420)
 * **Correo Electrónico:** [casm830903@gmail.com](mailto:casm830903@gmail.com)
-* **Cobertura:** Cuernavaca · Ciudad de México · Oaxaca · San Miguel de Allende · Destinos Nacionales e Internacionales.
+* **Cobertura:** Cuernavaca · Ciudad de México · Oaxaca · San Miguel de Allende · Todo México y Destinos.
 
 ---
 
-*Lente Abierto MX © Todos los derechos reservados. Plataforma de fotografía documental, editorial y entrega privada en alta fidelidad.*
+*StudioPhoto / Lente Abierto MX © Todos los derechos reservados. Plataforma de portafolios, entrega privada en alta fidelidad y espacios independientes para fotógrafos profesionales.*

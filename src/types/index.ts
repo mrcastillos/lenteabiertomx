@@ -119,6 +119,7 @@ export interface PhotographerTenant {
   name: string;
   brandName: string;
   email: string;
+  reportEmail?: string;
   phone?: string;
   whatsapp?: string;
   instagramHandle?: string;

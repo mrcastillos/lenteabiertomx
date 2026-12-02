@@ -775,20 +775,50 @@ export async function savePlatformPricingToCloud(
 // DOWNLOAD LOGS & FAVORITES AUDIT CLOUD LOGS (TENANT SCOPED)
 // ----------------------------------------------------------------------
 
+function recordStudioActivityPulse(
+  tenantId: string,
+  kind: 'inquiry' | 'download' | 'favorite'
+): void {
+  if (!db) return;
+  const cleanTenant = (tenantId || DEFAULT_TENANT_ID).trim() || DEFAULT_TENANT_ID;
+  if (!/^[a-zA-Z0-9_@.\-]+$/.test(cleanTenant)) return;
+
+  const nowIso = new Date().toISOString();
+  const payload: Record<string, any> = {
+    photographerId: cleanTenant,
+    updatedAt: nowIso,
+  };
+
+  if (kind === 'inquiry') {
+    payload.inquiriesCount = increment(1);
+    payload.lastInquiryAt = nowIso;
+  } else if (kind === 'download') {
+    payload.downloadsCount = increment(1);
+    payload.lastDownloadAt = nowIso;
+  } else {
+    payload.favoritesCount = increment(1);
+    payload.lastFavoriteAt = nowIso;
+  }
+
+  setDoc(doc(db, 'studioActivity', cleanTenant), payload, { merge: true }).catch(() => {});
+}
+
 export async function saveDownloadLogToCloud(
   log: DownloadLog,
   tenantId: string = getActiveTenantId()
 ): Promise<void> {
   if (!db) return;
+  const resolvedTenant = log.photographerId || tenantId;
   const path = `downloadLogs/${log.id}`;
   try {
     await setDoc(
       doc(db, 'downloadLogs', log.id),
       sanitizePayload({
         ...log,
-        photographerId: log.photographerId || tenantId,
+        photographerId: resolvedTenant,
       })
     );
+    recordStudioActivityPulse(resolvedTenant, 'download');
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
@@ -849,15 +879,17 @@ export async function saveFavoriteLogToCloud(
   tenantId: string = getActiveTenantId()
 ): Promise<void> {
   if (!db) return;
+  const resolvedTenant = log.photographerId || tenantId;
   const path = `favoriteLogs/${log.id}`;
   try {
     await setDoc(
       doc(db, 'favoriteLogs', log.id),
       sanitizePayload({
         ...log,
-        photographerId: log.photographerId || tenantId,
+        photographerId: resolvedTenant,
       })
     );
+    recordStudioActivityPulse(resolvedTenant, 'favorite');
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
@@ -911,15 +943,17 @@ export async function saveInquiryToCloud(
   tenantId: string = getActiveTenantId()
 ): Promise<void> {
   if (!db) return;
+  const resolvedTenant = inquiry.photographerId || tenantId;
   const path = `inquiries/${inquiry.id}`;
   try {
     await setDoc(
       doc(db, 'inquiries', inquiry.id),
       sanitizePayload({
         ...inquiry,
-        photographerId: inquiry.photographerId || tenantId,
+        photographerId: resolvedTenant,
       })
     );
+    recordStudioActivityPulse(resolvedTenant, 'inquiry');
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }

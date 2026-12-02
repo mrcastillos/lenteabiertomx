@@ -167,6 +167,22 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "name", "email", "role"]
+    },
+    "StudioActivity": {
+      "title": "StudioActivity",
+      "description": "Strictly non-PII aggregate counters and timestamps per photography studio for automated digest updates",
+      "type": "object",
+      "properties": {
+        "photographerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_@.\\-]+$" },
+        "inquiriesCount": { "type": "number" },
+        "downloadsCount": { "type": "number" },
+        "favoritesCount": { "type": "number" },
+        "lastInquiryAt": { "type": "string", "maxLength": 64 },
+        "lastDownloadAt": { "type": "string", "maxLength": 64 },
+        "lastFavoriteAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["photographerId", "updatedAt"]
     }
   },
   "firestore": {
@@ -197,6 +213,10 @@
     "/users/{userId}": {
       "schema": "UserProfile",
       "description": "User profiles and credentials"
+    },
+    "/studioActivity/{photographerId}": {
+      "schema": "StudioActivity",
+      "description": "Non-PII per-studio activity counters and timestamps used by backend newsletter digests"
     }
   }
 }
