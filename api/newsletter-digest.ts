@@ -1,6 +1,32 @@
 import { timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import nodemailer from 'nodemailer';
-import firebaseConfig from '../firebase-applet-config.json';
+
+interface FirebaseAppletConfig {
+  projectId?: string;
+  firestoreDatabaseId?: string;
+  apiKey?: string;
+}
+
+function loadFirebaseConfig(): FirebaseAppletConfig {
+  const candidates: Array<string | URL> = [
+    new URL('../firebase-applet-config.json', import.meta.url),
+    resolve(process.cwd(), 'firebase-applet-config.json'),
+  ];
+  for (const target of candidates) {
+    try {
+      const raw = readFileSync(target, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return parsed as FirebaseAppletConfig;
+      }
+    } catch {
+      // Try next path candidate
+    }
+  }
+  return {};
+}
 
 type DigestSlot = 'morning' | 'afternoon' | 'evening';
 
@@ -116,30 +142,49 @@ function decodeFirestoreDoc(doc: any): { docId: string; data: Record<string, any
 async function fetchFirestoreCollection(
   collectionName: string
 ): Promise<Array<{ docId: string; data: Record<string, any> }>> {
+  const firebaseConfig = loadFirebaseConfig();
   const projectId = (process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId || '').trim();
   const databaseId = (
     process.env.FIREBASE_DATABASE_ID ||
     firebaseConfig.firestoreDatabaseId ||
     '(default)'
   ).trim();
+  const apiKey = (process.env.FIREBASE_API_KEY || firebaseConfig.apiKey || '').trim();
 
   if (!projectId) {
     throw new Error('Firebase projectId no disponible.');
   }
 
   const results: Array<{ docId: string; data: Record<string, any> }> = [];
-  let pageToken = '';
+  const keyParam = apiKey ? `?key=${encodeURIComponent(apiKey)}` : '';
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId
+  )}/databases/${encodeURIComponent(databaseId)}/documents:runQuery${keyParam}`;
+
+  let lastDocName = '';
+  const pageSize = 300;
 
   for (let page = 0; page < 20; page++) {
-    const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-      projectId
-    )}/databases/${encodeURIComponent(databaseId)}/documents/${encodeURIComponent(collectionName)}`;
-    const url = pageToken
-      ? `${base}?pageSize=300&pageToken=${encodeURIComponent(pageToken)}`
-      : `${base}?pageSize=300`;
+    const structuredQuery: Record<string, any> = {
+      from: [{ collectionId: collectionName }],
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: pageSize,
+    };
+
+    if (lastDocName) {
+      structuredQuery.startAt = {
+        values: [{ referenceValue: lastDocName }],
+        before: false,
+      };
+    }
 
     const res = await fetch(url, {
-      headers: { Accept: 'application/json' },
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ structuredQuery }),
     });
 
     if (!res.ok) {
@@ -148,15 +193,16 @@ async function fetchFirestoreCollection(
       throw new Error(`Firestore REST error (${collectionName}): ${res.status} ${body}`);
     }
 
-    const json = (await res.json()) as { documents?: any[]; nextPageToken?: string };
-    if (Array.isArray(json.documents)) {
-      for (const d of json.documents) {
-        results.push(decodeFirestoreDoc(d));
-      }
+    const rows = (await res.json()) as Array<{ document?: any }>;
+    const pageDocs = Array.isArray(rows) ? rows.filter((entry) => Boolean(entry?.document)) : [];
+
+    for (const entry of pageDocs) {
+      results.push(decodeFirestoreDoc(entry.document));
     }
 
-    if (!json.nextPageToken) break;
-    pageToken = json.nextPageToken;
+    if (pageDocs.length < pageSize) break;
+    lastDocName = String(pageDocs[pageDocs.length - 1]?.document?.name || '');
+    if (!lastDocName) break;
   }
 
   return results;
@@ -202,9 +248,16 @@ function getMexicoTimeParts(date: Date = new Date()): {
   return { mxDate, yesterdayMxDate, mxHour, mxMinute, readableDate };
 }
 
-function resolveSlotFromHour(hour: number): DigestSlot | null {
-  // Rest hours strictly honored: 22:00 - 08:59 America/Mexico_City
-  if (hour < 9 || hour >= 22) return null;
+function resolveSlotFromTime(
+  hour: number,
+  minute: number,
+  requestedSlot?: string
+): DigestSlot | null {
+  // Rest hours strictly honored: 22:00 - 08:54 America/Mexico_City (allows 5-min cron jitter at 08:55+)
+  if (hour >= 22 || hour < 8 || (hour === 8 && minute < 55)) return null;
+  if (hour === 8 && minute >= 55) return 'morning';
+  if (hour === 13 && minute >= 55 && requestedSlot === 'afternoon') return 'afternoon';
+  if (hour === 19 && minute >= 55 && requestedSlot === 'evening') return 'evening';
   if (hour < 14) return 'morning';
   if (hour < 19) return 'afternoon';
   return 'evening';
@@ -469,8 +522,9 @@ export default async function handler(req: any, res: any) {
   const smtpFrom = (process.env.SMTP_FROM || `StudioPhoto <${smtpUser}>`).trim();
 
   const now = new Date();
-  const { mxDate, yesterdayMxDate, mxHour, readableDate } = getMexicoTimeParts(now);
-  const slot = resolveSlotFromHour(mxHour);
+  const { mxDate, yesterdayMxDate, mxHour, mxMinute, readableDate } = getMexicoTimeParts(now);
+  const requestedSlot = typeof req.query?.slot === 'string' ? req.query.slot.trim() : undefined;
+  const slot = resolveSlotFromTime(mxHour, mxMinute, requestedSlot);
 
   if (!slot) {
     res.statusCode = 200;
@@ -482,6 +536,7 @@ export default async function handler(req: any, res: any) {
         reason: 'rest_hours',
         mxDate,
         mxHour,
+        mxMinute,
       })
     );
     return;

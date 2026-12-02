@@ -992,6 +992,8 @@ export default function App() {
           logoUrl={siteContent.general?.logoIconUrl}
           brandName={siteContent.general?.brandName || activeTenant.brandName}
           tenantId={activeTenantId}
+          authorizedEmail={activeTenant.email}
+          isPlatformRoot={false}
         />
         <CloudSyncToast />
       </div>

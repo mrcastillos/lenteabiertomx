@@ -92,6 +92,7 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
   const [isLoadingBranding, setIsLoadingBranding] = useState(false);
   const [feedback, setFeedback] = useState<{ isError: boolean; message: string } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PhotographerTenant | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -275,14 +276,6 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
       return;
     }
 
-    if (!editingId && !form.ownerPassword.trim()) {
-      setFeedback({
-        isError: true,
-        message: 'Asigna una contraseña inicial para que este fotógrafo pueda entrar a su panel.',
-      });
-      return;
-    }
-
     setIsSaving(true);
     try {
       const existing = editingId ? photographers.find((p) => p.id === editingId) : undefined;
@@ -427,6 +420,27 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
     navigator.clipboard.writeText(publicUrl);
     setCopiedId(p.id);
     setTimeout(() => setCopiedId(null), 2500);
+  };
+
+  const handleCopyOnboardingInvite = (p: PhotographerTenant) => {
+    const publicUrl = p.customDomain?.trim()
+      ? `https://${p.customDomain.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '')}`
+      : `${PLATFORM_BASE_URL}/${p.slug}`;
+    const inviteText = [
+      `Hola ${p.name || p.brandName}, tu espacio profesional en StudioPhoto está listo:`,
+      ``,
+      `Tu portafolio: ${publicUrl}`,
+      `Correo autorizado (Google): ${p.email}`,
+      ``,
+      `¿Cómo entrar a tu panel por primera vez?`,
+      `1. Entra a tu enlace (${publicUrl}) y toca el ícono de candado / Admin.`,
+      `2. Presiona el botón blanco "Continuar con Google (Acceso Seguro)" usando tu cuenta ${p.email}.`,
+      `3. No necesitas contraseña ni llenar el formulario de credenciales locales.`,
+      `4. Al entrar, sigue la ventana inicial para pegar tu Google Drive API Key.`,
+    ].join('\n');
+    navigator.clipboard.writeText(inviteText);
+    setCopiedInviteId(p.id);
+    setTimeout(() => setCopiedInviteId(null), 2800);
   };
 
   const stats = photographers.reduce(
@@ -651,6 +665,25 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
 
                     <button
                       type="button"
+                      onClick={() => handleCopyOnboardingInvite(p)}
+                      className="px-3 py-2 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-sky-300 text-xs flex items-center gap-1.5 transition-colors"
+                      title={`Copiar instrucciones de acceso con Google (${p.email})`}
+                    >
+                      {copiedInviteId === p.id ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <span className="text-emerald-300">Acceso Copiado</span>
+                        </>
+                      ) : (
+                        <>
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>Copiar Acceso</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => handleQuickRenew30Days(p)}
                       className="px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-1.5 transition-colors"
                       title="Activar y sumar +30 días a la fecha de vigencia"
@@ -817,7 +850,7 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
 
                 <div>
                   <label className="block text-[11px] uppercase font-mono text-zinc-400 mb-1">
-                    Correo de Acceso y Contacto *
+                    Correo Gmail de Acceso y Contacto *
                   </label>
                   <input
                     type="email"
@@ -829,9 +862,13 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
                         email: e.target.value,
                       }))
                     }
-                    placeholder="fotografo@correo.com"
+                    placeholder="fotografo@gmail.com"
                     className="w-full bg-[#181a1f] border border-zinc-700 focus:border-amber-500 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none"
                   />
+                  <p className="text-[11px] text-emerald-300/90 mt-1.5 leading-relaxed">
+                    Llave principal en Firebase: el fotógrafo entra directo tocando{' '}
+                    <strong className="text-white">Continuar con Google</strong> con este correo (sin usar contraseña).
+                  </p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -911,17 +948,25 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
                     <KeyRound className="w-3 h-3 text-amber-400" />
                     <span>
                       {editingId
-                        ? 'Nueva Contraseña de su Panel (opcional)'
-                        : 'Contraseña de su Panel *'}
+                        ? 'Nueva Contraseña Local de Respaldo (opcional)'
+                        : 'Contraseña Local de Respaldo (opcional — entra con Google)'}
                     </span>
                   </label>
                   <input
                     type="text"
                     value={form.ownerPassword}
                     onChange={(e) => setForm((prev) => ({ ...prev, ownerPassword: e.target.value }))}
-                    placeholder={editingId ? 'Dejar vacío para mantener actual' : 'Clave para entrar al backend del fotógrafo'}
+                    placeholder={
+                      editingId
+                        ? 'Dejar vacío para mantener actual'
+                        : 'Opcional: solo funciona tras vincular su sesión con Google en ese navegador'
+                    }
                     className="w-full bg-[#181a1f] border border-zinc-700 focus:border-amber-500 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none"
                   />
+                  <p className="text-[11px] text-zinc-500 mt-1 leading-relaxed">
+                    Para su primer inicio de sesión en cualquier dispositivo nuevo, el fotógrafo debe presionar{' '}
+                    <strong className="text-zinc-300">Continuar con Google</strong> con su correo registrado.
+                  </p>
                 </div>
               </div>
 
