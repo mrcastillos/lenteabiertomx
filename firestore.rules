@@ -231,10 +231,35 @@ service cloud.firestore {
         (data[key] is number && data[key] >= 0 && data[key] <= 100000000);
     }
 
+    function isValidPulseHighlightList(data, key, maxLen) {
+      return !(key in data) ||
+        data[key] == null ||
+        (
+          data[key] is list &&
+          data[key].size() <= maxLen &&
+          (
+            data[key].size() == 0 ||
+            (
+              data[key][0] is map &&
+              data[key][0].keys().hasOnly([
+                'photoId', 'photoTitle', 'galleryId', 'galleryTitle', 'thumbnailUrl', 'timestamp'
+              ]) &&
+              isOptionalString(data[key][0], 'photoId', 200) &&
+              isOptionalString(data[key][0], 'photoTitle', 200) &&
+              isOptionalString(data[key][0], 'galleryId', 128) &&
+              isOptionalString(data[key][0], 'galleryTitle', 200) &&
+              isOptionalString(data[key][0], 'thumbnailUrl', 1000) &&
+              isOptionalString(data[key][0], 'timestamp', 64)
+            )
+          )
+        );
+    }
+
     function isValidStudioActivity(data, activityId) {
       return data.keys().hasOnly([
           'photographerId', 'inquiriesCount', 'downloadsCount', 'favoritesCount',
-          'lastInquiryAt', 'lastDownloadAt', 'lastFavoriteAt', 'updatedAt'
+          'lastInquiryAt', 'lastDownloadAt', 'lastFavoriteAt',
+          'recentFavorites', 'recentDownloads', 'updatedAt'
         ]) &&
         data.keys().hasAll(['photographerId', 'updatedAt']) &&
         data.photographerId == activityId &&
@@ -244,6 +269,8 @@ service cloud.firestore {
         isOptionalString(data, 'lastInquiryAt', 64) &&
         isOptionalString(data, 'lastDownloadAt', 64) &&
         isOptionalString(data, 'lastFavoriteAt', 64) &&
+        isValidPulseHighlightList(data, 'recentFavorites', 8) &&
+        isValidPulseHighlightList(data, 'recentDownloads', 6) &&
         data.updatedAt is string &&
         data.updatedAt.size() >= 1 &&
         data.updatedAt.size() <= 64;
@@ -491,7 +518,8 @@ service cloud.firestore {
         request.resource.data.photographerId == resource.data.photographerId &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'photographerId', 'inquiriesCount', 'downloadsCount', 'favoritesCount',
-          'lastInquiryAt', 'lastDownloadAt', 'lastFavoriteAt', 'updatedAt'
+          'lastInquiryAt', 'lastDownloadAt', 'lastFavoriteAt',
+          'recentFavorites', 'recentDownloads', 'updatedAt'
         ]) &&
         isValidMonotonicPulseField(request.resource.data, resource.data, 'inquiriesCount') &&
         isValidMonotonicPulseField(request.resource.data, resource.data, 'downloadsCount') &&

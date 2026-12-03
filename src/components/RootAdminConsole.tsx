@@ -294,8 +294,17 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
         },
         body: JSON.stringify({ action }),
       });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setSmtpDiagnostic({
+          ok: false,
+          message:
+            'La prueba SMTP solo puede ejecutarse desde tu dominio publicado en Vercel (studiophotomx.vercel.app), no desde la vista previa local.',
+        });
+        return;
+      }
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.ok) {
         setSmtpDiagnostic({
           ok: false,
           message: payload?.error || `Error HTTP ${response.status} al ejecutar ${action}.`,

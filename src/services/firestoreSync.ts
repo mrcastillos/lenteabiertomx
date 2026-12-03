@@ -775,10 +775,38 @@ export async function savePlatformPricingToCloud(
 // DOWNLOAD LOGS & FAVORITES AUDIT CLOUD LOGS (TENANT SCOPED)
 // ----------------------------------------------------------------------
 
-function recordStudioActivityPulse(
+interface PulseHighlightEntry {
+  photoId: string;
+  photoTitle: string;
+  galleryId: string;
+  galleryTitle: string;
+  thumbnailUrl: string;
+  timestamp: string;
+}
+
+const pulseHighlightsCache = new Map<
+  string,
+  { favorites?: PulseHighlightEntry[]; downloads?: PulseHighlightEntry[] }
+>();
+
+function sanitizePulseHttpUrl(raw?: string | null): string {
+  const clean = (raw || '').trim();
+  if (!clean || !/^https?:\/\//i.test(clean)) return '';
+  return clean.slice(0, 950);
+}
+
+async function recordStudioActivityPulse(
   tenantId: string,
-  kind: 'inquiry' | 'download' | 'favorite'
-): void {
+  kind: 'inquiry' | 'download' | 'favorite',
+  highlight?: {
+    photoId?: string;
+    photoTitle?: string;
+    galleryId?: string;
+    galleryTitle?: string;
+    thumbnailUrl?: string;
+    timestamp?: string;
+  }
+): Promise<void> {
   if (!db) return;
   const cleanTenant = (tenantId || DEFAULT_TENANT_ID).trim() || DEFAULT_TENANT_ID;
   if (!/^[a-zA-Z0-9_@.\-]+$/.test(cleanTenant)) return;
@@ -792,15 +820,67 @@ function recordStudioActivityPulse(
   if (kind === 'inquiry') {
     payload.inquiriesCount = increment(1);
     payload.lastInquiryAt = nowIso;
-  } else if (kind === 'download') {
-    payload.downloadsCount = increment(1);
-    payload.lastDownloadAt = nowIso;
   } else {
-    payload.favoritesCount = increment(1);
-    payload.lastFavoriteAt = nowIso;
+    const cleanEntry: PulseHighlightEntry | null = highlight
+      ? {
+          photoId: String(highlight.photoId || highlight.galleryId || '').slice(0, 180),
+          photoTitle: String(highlight.photoTitle || highlight.galleryTitle || 'Fotografía').slice(0, 180),
+          galleryId: String(highlight.galleryId || '').slice(0, 120),
+          galleryTitle: String(highlight.galleryTitle || 'Colección').slice(0, 180),
+          thumbnailUrl: sanitizePulseHttpUrl(highlight.thumbnailUrl),
+          timestamp: String(highlight.timestamp || nowIso).slice(0, 60),
+        }
+      : null;
+
+    let cached = pulseHighlightsCache.get(cleanTenant);
+    if (!cached) {
+      try {
+        const snap = await getDoc(doc(db, 'studioActivity', cleanTenant));
+        const existing = snap.exists() ? snap.data() : {};
+        cached = {
+          favorites: Array.isArray(existing?.recentFavorites)
+            ? (existing.recentFavorites as PulseHighlightEntry[])
+            : [],
+          downloads: Array.isArray(existing?.recentDownloads)
+            ? (existing.recentDownloads as PulseHighlightEntry[])
+            : [],
+        };
+      } catch {
+        cached = { favorites: [], downloads: [] };
+      }
+      pulseHighlightsCache.set(cleanTenant, cached);
+    }
+
+    if (kind === 'download') {
+      payload.downloadsCount = increment(1);
+      payload.lastDownloadAt = nowIso;
+      if (cleanEntry && (cleanEntry.photoId || cleanEntry.galleryId)) {
+        const prev = cached.downloads || [];
+        const dedupKey = `${cleanEntry.galleryId}:${cleanEntry.photoId}`;
+        const nextList = [
+          cleanEntry,
+          ...prev.filter((item) => `${item.galleryId}:${item.photoId}` !== dedupKey),
+        ].slice(0, 6);
+        cached.downloads = nextList;
+        payload.recentDownloads = nextList;
+      }
+    } else {
+      payload.favoritesCount = increment(1);
+      payload.lastFavoriteAt = nowIso;
+      if (cleanEntry && (cleanEntry.photoId || cleanEntry.galleryId)) {
+        const prev = cached.favorites || [];
+        const dedupKey = `${cleanEntry.galleryId}:${cleanEntry.photoId}`;
+        const nextList = [
+          cleanEntry,
+          ...prev.filter((item) => `${item.galleryId}:${item.photoId}` !== dedupKey),
+        ].slice(0, 8);
+        cached.favorites = nextList;
+        payload.recentFavorites = nextList;
+      }
+    }
   }
 
-  setDoc(doc(db, 'studioActivity', cleanTenant), payload, { merge: true }).catch(() => {});
+  await setDoc(doc(db, 'studioActivity', cleanTenant), payload, { merge: true }).catch(() => {});
 }
 
 export async function saveDownloadLogToCloud(
@@ -818,7 +898,16 @@ export async function saveDownloadLogToCloud(
         photographerId: resolvedTenant,
       })
     );
-    recordStudioActivityPulse(resolvedTenant, 'download');
+    recordStudioActivityPulse(resolvedTenant, 'download', {
+      photoId: log.photoId || (log.type === 'zip' ? `zip-${log.galleryId}` : ''),
+      photoTitle:
+        log.photoTitle ||
+        (log.type === 'zip' ? `Descarga ZIP · ${log.galleryTitle || 'Galería'}` : 'Fotografía'),
+      galleryId: log.galleryId,
+      galleryTitle: log.galleryTitle,
+      thumbnailUrl: log.photoThumbnailUrl || log.photoUrl,
+      timestamp: log.timestamp,
+    }).catch(() => {});
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
@@ -889,7 +978,14 @@ export async function saveFavoriteLogToCloud(
         photographerId: resolvedTenant,
       })
     );
-    recordStudioActivityPulse(resolvedTenant, 'favorite');
+    recordStudioActivityPulse(resolvedTenant, 'favorite', {
+      photoId: log.photoId,
+      photoTitle: log.photoTitle || 'Foto favorita',
+      galleryId: log.galleryId,
+      galleryTitle: log.galleryTitle,
+      thumbnailUrl: log.photoThumbnailUrl || log.photoUrl,
+      timestamp: log.timestamp,
+    }).catch(() => {});
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }

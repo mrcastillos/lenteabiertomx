@@ -43,20 +43,44 @@ interface PhotographerRecord {
   validUntil?: string;
 }
 
+interface GalleryPreviewPhoto {
+  id: string;
+  title: string;
+  thumbnailUrl: string;
+}
+
 interface GalleryRecord {
   id: string;
+  slug: string;
   photographerId?: string;
   title?: string;
+  category?: string;
+  coverPhotoUrl?: string;
+  isPrivate?: boolean;
   createdAt?: string;
   updatedAt?: string;
   viewsCount?: number;
   photosCount: number;
+  previewPhotos: GalleryPreviewPhoto[];
 }
 
 interface SiteConfigRecord {
   id: string;
   photographerId?: string;
   updatedAt?: string;
+  brandName?: string;
+  tagline?: string;
+  logoUrl?: string;
+  heroImageUrl?: string;
+}
+
+interface PulseHighlightItem {
+  photoId: string;
+  photoTitle: string;
+  galleryId: string;
+  galleryTitle: string;
+  thumbnailUrl: string;
+  timestamp: string;
 }
 
 interface StudioActivityRecord {
@@ -68,6 +92,8 @@ interface StudioActivityRecord {
   lastDownloadAt?: string;
   lastFavoriteAt?: string;
   updatedAt?: string;
+  recentFavorites: PulseHighlightItem[];
+  recentDownloads: PulseHighlightItem[];
 }
 
 const DEFAULT_TENANT_ID = 'lenteabiertomx';
@@ -103,6 +129,54 @@ function escapeHtml(raw: unknown): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function toEmailImageUrl(raw?: unknown, size: number = 600): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || !/^https?:\/\//i.test(trimmed)) return '';
+  if (trimmed.length > 1200) return '';
+
+  // Optimize Google Photos / Drive CDN URLs so thumbnails render crisply & fast inside Gmail/Apple Mail
+  if (trimmed.includes('lh3.googleusercontent.com/d/')) {
+    if (/=s\d+$/i.test(trimmed)) {
+      return trimmed.replace(/=s\d+$/i, `=s${size}`);
+    }
+    if (!trimmed.includes('=')) {
+      return `${trimmed}=s${size}`;
+    }
+  }
+  if (trimmed.includes('drive.google.com/thumbnail') && trimmed.includes('sz=')) {
+    return trimmed.replace(/sz=w\d+/i, `sz=w${size}`);
+  }
+  return trimmed;
+}
+
+function normalizePulseList(raw: unknown): PulseHighlightItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: PulseHighlightItem[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const photoId = typeof obj.photoId === 'string' ? obj.photoId.trim() : '';
+    const galleryId = typeof obj.galleryId === 'string' ? obj.galleryId.trim() : '';
+    if (!photoId && !galleryId) continue;
+    items.push({
+      photoId,
+      photoTitle:
+        typeof obj.photoTitle === 'string' && obj.photoTitle.trim()
+          ? obj.photoTitle.trim()
+          : 'Fotografía',
+      galleryId,
+      galleryTitle:
+        typeof obj.galleryTitle === 'string' && obj.galleryTitle.trim()
+          ? obj.galleryTitle.trim()
+          : 'Colección',
+      thumbnailUrl: toEmailImageUrl(obj.thumbnailUrl, 600),
+      timestamp: typeof obj.timestamp === 'string' ? obj.timestamp.trim() : '',
+    });
+  }
+  return items;
 }
 
 async function readJsonBody(req: any): Promise<Record<string, any>> {
@@ -269,6 +343,135 @@ async function fetchFirestoreCollection(
   return results;
 }
 
+interface StudioDatasetSnapshot {
+  studiosMap: Map<string, PhotographerRecord>;
+  galleriesByTenant: Map<string, GalleryRecord[]>;
+  siteConfigByTenant: Map<string, SiteConfigRecord>;
+  activityByTenant: Map<string, StudioActivityRecord>;
+}
+
+async function fetchStudioDatasetSnapshot(): Promise<StudioDatasetSnapshot> {
+  const [photographerDocs, galleryDocs, siteConfigDocs, activityDocs] = await Promise.all([
+    fetchFirestoreCollection('photographers'),
+    fetchFirestoreCollection('galleries'),
+    fetchFirestoreCollection('siteConfig'),
+    fetchFirestoreCollection('studioActivity'),
+  ]);
+
+  const studiosMap = new Map<string, PhotographerRecord>();
+  for (const item of photographerDocs) {
+    const p = item.data;
+    const id = String(p.id || item.docId || '').trim();
+    if (!id || !p.slug) continue;
+    studiosMap.set(id, {
+      id,
+      slug: String(p.slug),
+      name: String(p.name || 'Fotógrafo'),
+      brandName: String(p.brandName || p.name || id),
+      email: String(p.email || ''),
+      reportEmail: typeof p.reportEmail === 'string' ? p.reportEmail : undefined,
+      active: p.active !== false,
+      isDefault: Boolean(p.isDefault),
+      validFrom: typeof p.validFrom === 'string' ? p.validFrom : '',
+      validUntil: typeof p.validUntil === 'string' ? p.validUntil : '',
+    });
+  }
+  if (!studiosMap.has(DEFAULT_TENANT_ID)) {
+    studiosMap.set(DEFAULT_TENANT_ID, FALLBACK_PRIMARY_STUDIO);
+  }
+
+  const galleriesByTenant = new Map<string, GalleryRecord[]>();
+  for (const item of galleryDocs) {
+    const g = item.data;
+    const tenantId = String(g.photographerId || DEFAULT_TENANT_ID).trim() || DEFAULT_TENANT_ID;
+    const rawPhotos = Array.isArray(g.photos) ? g.photos : [];
+    const previewPhotos: GalleryPreviewPhoto[] = [];
+    for (const p of rawPhotos) {
+      if (previewPhotos.length >= 6) break;
+      if (!p || typeof p !== 'object') continue;
+      const thumb = toEmailImageUrl(p.thumbnailUrl || p.url, 520);
+      if (!thumb) continue;
+      previewPhotos.push({
+        id: String(p.id || `photo-${previewPhotos.length + 1}`),
+        title: typeof p.title === 'string' && p.title.trim() ? p.title.trim() : 'Fotografía',
+        thumbnailUrl: thumb,
+      });
+    }
+
+    const coverCandidate =
+      toEmailImageUrl(g.coverPhotoUrl, 800) || previewPhotos[0]?.thumbnailUrl || '';
+
+    const list = galleriesByTenant.get(tenantId) || [];
+    list.push({
+      id: String(g.id || item.docId),
+      slug: typeof g.slug === 'string' && g.slug.trim() ? g.slug.trim() : String(g.id || item.docId),
+      photographerId: tenantId,
+      title: typeof g.title === 'string' ? g.title : 'Galería',
+      category: typeof g.category === 'string' ? g.category : 'Portafolio',
+      coverPhotoUrl: coverCandidate,
+      isPrivate: Boolean(g.isPrivate),
+      createdAt: typeof g.createdAt === 'string' ? g.createdAt : undefined,
+      updatedAt: typeof g.updatedAt === 'string' ? g.updatedAt : undefined,
+      viewsCount: typeof g.viewsCount === 'number' ? g.viewsCount : 0,
+      photosCount: rawPhotos.length,
+      previewPhotos,
+    });
+    galleriesByTenant.set(tenantId, list);
+  }
+
+  const siteConfigByTenant = new Map<string, SiteConfigRecord>();
+  for (const item of siteConfigDocs) {
+    const c = item.data;
+    const docId = String(c.id || item.docId);
+    if (docId === 'platform_pricing') continue;
+    const tenantId =
+      docId === 'main'
+        ? DEFAULT_TENANT_ID
+        : String(c.photographerId || docId).trim() || DEFAULT_TENANT_ID;
+    const generalObj = c.general && typeof c.general === 'object' ? c.general : {};
+    const heroObj = c.hero && typeof c.hero === 'object' ? c.hero : {};
+    const bioObj = c.biography && typeof c.biography === 'object' ? c.biography : {};
+
+    siteConfigByTenant.set(tenantId, {
+      id: docId,
+      photographerId: tenantId,
+      updatedAt: typeof c.updatedAt === 'string' ? c.updatedAt : undefined,
+      brandName: typeof generalObj.brandName === 'string' ? generalObj.brandName : undefined,
+      tagline: typeof generalObj.brandTagline === 'string' ? generalObj.brandTagline : undefined,
+      logoUrl: toEmailImageUrl(generalObj.logoIconUrl, 240),
+      heroImageUrl:
+        toEmailImageUrl(heroObj.backgroundImage, 1100) ||
+        toEmailImageUrl(bioObj.portraitUrl, 900),
+    });
+  }
+
+  const activityByTenant = new Map<string, StudioActivityRecord>();
+  for (const item of activityDocs) {
+    const a = item.data;
+    const tenantId = String(a.photographerId || item.docId).trim();
+    if (!tenantId) continue;
+    activityByTenant.set(tenantId, {
+      photographerId: tenantId,
+      inquiriesCount: Number(a.inquiriesCount || 0),
+      downloadsCount: Number(a.downloadsCount || 0),
+      favoritesCount: Number(a.favoritesCount || 0),
+      lastInquiryAt: typeof a.lastInquiryAt === 'string' ? a.lastInquiryAt : undefined,
+      lastDownloadAt: typeof a.lastDownloadAt === 'string' ? a.lastDownloadAt : undefined,
+      lastFavoriteAt: typeof a.lastFavoriteAt === 'string' ? a.lastFavoriteAt : undefined,
+      updatedAt: typeof a.updatedAt === 'string' ? a.updatedAt : undefined,
+      recentFavorites: normalizePulseList(a.recentFavorites),
+      recentDownloads: normalizePulseList(a.recentDownloads),
+    });
+  }
+
+  return {
+    studiosMap,
+    galleriesByTenant,
+    siteConfigByTenant,
+    activityByTenant,
+  };
+}
+
 function formatMxDate(date: Date): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: TIMEZONE,
@@ -276,6 +479,23 @@ function formatMxDate(date: Date): string {
     month: '2-digit',
     day: '2-digit',
   }).format(date);
+}
+
+function formatMxShortTimestamp(iso?: string): string {
+  const ms = parseMs(iso);
+  if (!ms) return '';
+  try {
+    return new Intl.DateTimeFormat('es-MX', {
+      timeZone: TIMEZONE,
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(new Date(ms));
+  } catch {
+    return '';
+  }
 }
 
 function getMexicoTimeParts(date: Date = new Date()): {
@@ -330,10 +550,6 @@ function resolveWindowStartMs(
   yesterdayMxDate: string,
   nowMs: number
 ): number {
-  // Deterministic non-overlapping windows per daily slot in CST (UTC-6):
-  // - morning (09:00): covers updates since yesterday 20:00 (includes rest-hour activity)
-  // - afternoon (14:00): covers updates since today 09:00
-  // - evening (20:00): covers updates since today 14:00
   let parsed = 0;
   if (slot === 'morning') {
     parsed = Date.parse(`${yesterdayMxDate}T20:00:00-06:00`);
@@ -347,12 +563,12 @@ function resolveWindowStartMs(
 
 function getSlotLabel(slot: DigestSlot): { title: string; badge: string } {
   if (slot === 'morning') {
-    return { title: 'Resumen de la mañana', badge: 'EDICIÓN MATUTINA · 09:00' };
+    return { title: 'Pulso de la Mañana', badge: 'EDICIÓN MATUTINA · 09:00 H' };
   }
   if (slot === 'afternoon') {
-    return { title: 'Resumen de la tarde', badge: 'EDICIÓN VESPERTINA · 14:00' };
+    return { title: 'Pulso de la Tarde', badge: 'EDICIÓN VESPERTINA · 14:00 H' };
   }
-  return { title: 'Resumen nocturno', badge: 'EDICIÓN NOCTURNA · 20:00' };
+  return { title: 'Pulso Nocturno', badge: 'EDICIÓN NOCTURNA · 20:00 H' };
 }
 
 function isStudioCurrentlyValid(studio: PhotographerRecord, mxDate: string): boolean {
@@ -370,12 +586,157 @@ function parseMs(iso?: string | null): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
+function renderThumbnailBox(params: {
+  imageUrl?: string;
+  alt: string;
+  heightPx: number;
+  accentHex?: string;
+  fallbackLabel?: string;
+}): string {
+  const safeImg = toEmailImageUrl(params.imageUrl, 600);
+  if (safeImg) {
+    return `<img src="${escapeHtml(safeImg)}" alt="${escapeHtml(
+      params.alt
+    )}" width="260" style="display:block;width:100%;height:${
+      params.heightPx
+    }px;object-fit:cover;border:0;outline:none;text-decoration:none;background-color:#181a20;" />`;
+  }
+  const accent = params.accentHex || '#f59e0b';
+  const label = params.fallbackLabel || 'PORTAFOLIO';
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="height:${params.heightPx}px;background:linear-gradient(135deg,#181b22 0%,#101216 100%);">
+    <tr>
+      <td align="center" valign="middle" style="padding:12px;font-size:10px;letter-spacing:0.18em;text-transform:uppercase;color:${accent};font-weight:700;">
+        ${escapeHtml(label)}
+      </td>
+    </tr>
+  </table>`;
+}
+
+function renderFavoriteECard(params: {
+  item: PulseHighlightItem;
+  galleryUrl: string;
+  badgeText: string;
+}): string {
+  const timeTag = formatMxShortTimestamp(params.item.timestamp);
+  return `<td width="50%" valign="top" style="padding:0 5px 12px 5px;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#15171c;border:1px solid #262932;border-radius:12px;overflow:hidden;">
+      <tr>
+        <td style="padding:0;line-height:0;">
+          <a href="${escapeHtml(params.galleryUrl)}" target="_blank" rel="noopener noreferrer" style="display:block;text-decoration:none;">
+            ${renderThumbnailBox({
+              imageUrl: params.item.thumbnailUrl,
+              alt: params.item.photoTitle,
+              heightPx: 148,
+              accentHex: '#fb7185',
+              fallbackLabel: '♥ FAVORITA',
+            })}
+          </a>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:11px 12px 12px 12px;">
+          <div style="font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:#fb7185;font-weight:700;margin-bottom:4px;">
+            ${escapeHtml(params.badgeText)}
+          </div>
+          <a href="${escapeHtml(params.galleryUrl)}" target="_blank" rel="noopener noreferrer" style="display:block;font-size:13px;line-height:1.3;font-weight:700;color:#ffffff;text-decoration:none;margin-bottom:3px;">
+            ${escapeHtml(params.item.photoTitle.slice(0, 42))}
+          </a>
+          <div style="font-size:11px;color:#a1a1aa;line-height:1.35;">
+            ${escapeHtml(params.item.galleryTitle.slice(0, 36))}${timeTag ? ` · <span style="color:#71717a;">${escapeHtml(timeTag)}</span>` : ''}
+          </div>
+        </td>
+      </tr>
+    </table>
+  </td>`;
+}
+
+function renderGalleryShowcaseECard(params: {
+  gallery: GalleryRecord;
+  studioUrl: string;
+  tagLabel: string;
+  tagColor: string;
+}): string {
+  const g = params.gallery;
+  const galleryLink = `${params.studioUrl}?galeria=${encodeURIComponent(g.slug || g.id)}`;
+  const stripPhotos = g.previewPhotos.slice(0, 3);
+  const coverUrl = toEmailImageUrl(g.coverPhotoUrl || stripPhotos[0]?.thumbnailUrl, 720);
+
+  const filmstripHtml =
+    stripPhotos.length > 0
+      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:12px;">
+          <tr>
+            ${stripPhotos
+              .map(
+                (p, idx) => `<td width="33.33%" style="padding:${
+                  idx === 0 ? '0 4px 0 0' : idx === 1 ? '0 2px' : '0 0 0 4px'
+                };">
+                  <a href="${escapeHtml(galleryLink)}" target="_blank" rel="noopener noreferrer" style="display:block;border-radius:8px;overflow:hidden;border:1px solid #2a2d37;text-decoration:none;">
+                    <img src="${escapeHtml(p.thumbnailUrl)}" alt="${escapeHtml(
+                      p.title
+                    )}" width="160" style="display:block;width:100%;height:68px;object-fit:cover;border:0;" />
+                  </a>
+                </td>`
+              )
+              .join('')}
+          </tr>
+        </table>`
+      : '';
+
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#15171c;border:1px solid #262932;border-radius:14px;overflow:hidden;margin-bottom:12px;">
+    ${
+      coverUrl
+        ? `<tr>
+            <td style="padding:0;line-height:0;">
+              <a href="${escapeHtml(galleryLink)}" target="_blank" rel="noopener noreferrer" style="display:block;text-decoration:none;">
+                <img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(
+                  g.title || 'Galería'
+                )}" width="540" style="display:block;width:100%;height:150px;object-fit:cover;border:0;" />
+              </a>
+            </td>
+          </tr>`
+        : ''
+    }
+    <tr>
+      <td style="padding:14px 16px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+          <tr>
+            <td valign="middle">
+              <span style="display:inline-block;padding:3px 8px;border-radius:4px;background-color:#1e2028;border:1px solid #2e323d;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:${
+                params.tagColor
+              };font-weight:700;">
+                ${escapeHtml(params.tagLabel)}
+              </span>
+              <span style="display:inline-block;margin-left:6px;font-size:11px;color:#71717a;">
+                ${g.isPrivate ? '🔒 Privada con PIN' : '🌐 Portafolio Público'}
+              </span>
+            </td>
+            <td align="right" valign="middle" style="font-size:11px;color:#a1a1aa;">
+              ${g.photosCount} fotos · ${Number(g.viewsCount || 0)} vistas
+            </td>
+          </tr>
+        </table>
+        <a href="${escapeHtml(galleryLink)}" target="_blank" rel="noopener noreferrer" style="display:block;margin:8px 0 4px;font-family:Georgia,'Times New Roman',serif;font-size:18px;line-height:1.25;font-weight:700;color:#ffffff;text-decoration:none;">
+          ${escapeHtml(g.title || 'Colección sin título')}
+        </a>
+        <div style="font-size:12px;color:#9ca3af;">
+          Categoría: <strong style="color:#e4e4e7;">${escapeHtml(g.category || 'Portafolio')}</strong>
+        </div>
+        ${filmstripHtml}
+      </td>
+    </tr>
+  </table>`;
+}
+
 function buildNewsletterHtml(params: {
   brandName: string;
   studioSlug: string;
+  studioLogoUrl?: string;
+  heroBannerUrl?: string;
+  tagline?: string;
   slotTitle: string;
   slotBadge: string;
   readableDate: string;
+  windowStartMs: number;
   hasNewInquiries: boolean;
   hasNewDownloads: boolean;
   hasNewFavorites: boolean;
@@ -383,149 +744,443 @@ function buildNewsletterHtml(params: {
   totalInquiries: number;
   totalDownloads: number;
   totalFavorites: number;
+  totalViews: number;
+  recentFavorites: PulseHighlightItem[];
+  recentDownloads: PulseHighlightItem[];
+  allGalleries: GalleryRecord[];
   newGalleries: GalleryRecord[];
   updatedGalleries: GalleryRecord[];
   siteUpdated: boolean;
+  isPreview?: boolean;
+  diagnosticFooter?: string;
 }): string {
   const studioUrl = `${PLATFORM_BASE_URL}/${encodeURIComponent(params.studioSlug)}`;
-  const itemsHtml: string[] = [];
+  const safeLogoUrl = toEmailImageUrl(params.studioLogoUrl, 240);
 
+  // Pick visual hero cover: site hero/portrait -> newest/top-viewed gallery cover
+  const sortedByViews = [...params.allGalleries].sort(
+    (a, b) => Number(b.viewsCount || 0) - Number(a.viewsCount || 0)
+  );
+  const fallbackHeroGallery = sortedByViews.find((g) => toEmailImageUrl(g.coverPhotoUrl, 900));
+  const bannerImageUrl =
+    toEmailImageUrl(params.heroBannerUrl, 1000) ||
+    toEmailImageUrl(fallbackHeroGallery?.coverPhotoUrl, 1000);
+
+  const gallerySlugById = new Map<string, string>();
+  for (const g of params.allGalleries) {
+    gallerySlugById.set(g.id, g.slug || g.id);
+  }
+
+  // Resolve Favorites E-Cards: exact recent favorites in window -> all recentFavorites -> curated gallery showcase if favorites count exists / preview
+  const windowFavorites = params.recentFavorites.filter(
+    (item) => parseMs(item.timestamp) > params.windowStartMs
+  );
+  let favoriteCards: PulseHighlightItem[] =
+    windowFavorites.length > 0 ? windowFavorites.slice(0, 6) : params.recentFavorites.slice(0, 6);
+  let favoritesAreShowcaseFallback = false;
+
+  if (favoriteCards.length === 0 && (params.hasNewFavorites || params.isPreview || params.totalFavorites > 0)) {
+    const curated: PulseHighlightItem[] = [];
+    for (const g of sortedByViews) {
+      for (const p of g.previewPhotos) {
+        if (curated.length >= 4) break;
+        curated.push({
+          photoId: p.id,
+          photoTitle: p.title,
+          galleryId: g.id,
+          galleryTitle: g.title || 'Colección',
+          thumbnailUrl: p.thumbnailUrl,
+          timestamp: '',
+        });
+      }
+      if (curated.length >= 4) break;
+    }
+    if (curated.length > 0) {
+      favoriteCards = curated;
+      favoritesAreShowcaseFallback = true;
+    }
+  }
+
+  // Render 2-column Favorites E-Card rows
+  let favoritesSectionHtml = '';
+  if (favoriteCards.length > 0) {
+    const rows: string[] = [];
+    for (let i = 0; i < favoriteCards.length; i += 2) {
+      const first = favoriteCards[i];
+      const second = favoriteCards[i + 1];
+      const firstSlug = gallerySlugById.get(first.galleryId) || first.galleryId;
+      const firstHref = firstSlug
+        ? `${studioUrl}?galeria=${encodeURIComponent(firstSlug)}`
+        : studioUrl;
+      const firstCardHtml = renderFavoriteECard({
+        item: first,
+        galleryUrl: firstHref,
+        badgeText: favoritesAreShowcaseFallback ? '✦ PORTAFOLIO ACTIVO' : '♥ FAVORITA DEL CLIENTE',
+      });
+
+      let secondCardHtml = '<td width="50%" valign="top" style="padding:0 5px 12px 5px;"></td>';
+      if (second) {
+        const secondSlug = gallerySlugById.get(second.galleryId) || second.galleryId;
+        const secondHref = secondSlug
+          ? `${studioUrl}?galeria=${encodeURIComponent(secondSlug)}`
+          : studioUrl;
+        secondCardHtml = renderFavoriteECard({
+          item: second,
+          galleryUrl: secondHref,
+          badgeText: favoritesAreShowcaseFallback ? '✦ PORTAFOLIO ACTIVO' : '♥ FAVORITA DEL CLIENTE',
+        });
+      }
+      rows.push(`<tr>${firstCardHtml}${secondCardHtml}</tr>`);
+    }
+
+    favoritesSectionHtml = `
+      <tr>
+        <td style="padding:0 0 18px 0;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:10px;">
+            <tr>
+              <td>
+                <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#fb7185;font-weight:700;">
+                  ♥ ${favoritesAreShowcaseFallback ? 'Selección Visual de tu Portafolio' : 'Favoritas Recientes de tus Clientes'}
+                </div>
+                <div style="font-size:12px;color:#a1a1aa;margin-top:2px;">
+                  ${
+                    favoritesAreShowcaseFallback
+                      ? `Tus clientes acumulan ${params.totalFavorites} selecciones favoritas. Aquí tienes una muestra visual de tus colecciones:`
+                      : 'Las fotografías que acaban de conquistar a tus clientes:'
+                  }
+                </div>
+              </td>
+            </tr>
+          </table>
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 -5px;">
+            ${rows.join('')}
+          </table>
+        </td>
+      </tr>`;
+  }
+
+  // Downloads E-Cards Section
+  const windowDownloads = params.recentDownloads.filter(
+    (item) => parseMs(item.timestamp) > params.windowStartMs
+  );
+  const downloadCards =
+    windowDownloads.length > 0
+      ? windowDownloads.slice(0, 4)
+      : params.isPreview
+        ? params.recentDownloads.slice(0, 4)
+        : [];
+
+  let downloadsSectionHtml = '';
+  if (downloadCards.length > 0 || params.hasNewDownloads) {
+    const cardsMarkup =
+      downloadCards.length > 0
+        ? downloadCards
+            .map((d) => {
+              const gSlug = gallerySlugById.get(d.galleryId) || d.galleryId;
+              const dHref = gSlug ? `${studioUrl}?galeria=${encodeURIComponent(gSlug)}` : studioUrl;
+              const thumb = toEmailImageUrl(d.thumbnailUrl, 320);
+              const dTime = formatMxShortTimestamp(d.timestamp);
+              return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#15171c;border:1px solid #262932;border-radius:12px;margin-bottom:8px;">
+                <tr>
+                  <td width="72" valign="middle" style="padding:8px;">
+                    <a href="${escapeHtml(dHref)}" target="_blank" rel="noopener noreferrer" style="display:block;border-radius:8px;overflow:hidden;border:1px solid #2a2d37;text-decoration:none;">
+                      ${
+                        thumb
+                          ? `<img src="${escapeHtml(thumb)}" alt="${escapeHtml(
+                              d.photoTitle
+                            )}" width="64" height="64" style="display:block;width:64px;height:64px;object-fit:cover;border:0;" />`
+                          : `<table role="presentation" width="64" height="64" cellspacing="0" cellpadding="0" style="background:#1c212b;"><tr><td align="center" valign="middle" style="font-size:18px;color:#38bdf8;">⬇</td></tr></table>`
+                      }
+                    </a>
+                  </td>
+                  <td valign="middle" style="padding:8px 14px 8px 4px;">
+                    <div style="font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:#38bdf8;font-weight:700;margin-bottom:2px;">
+                      ⬇ DESCARGA ENTREGADA
+                    </div>
+                    <a href="${escapeHtml(dHref)}" target="_blank" rel="noopener noreferrer" style="display:block;font-size:13px;font-weight:700;color:#ffffff;text-decoration:none;">
+                      ${escapeHtml(d.photoTitle)}
+                    </a>
+                    <div style="font-size:11px;color:#a1a1aa;margin-top:2px;">
+                      ${escapeHtml(d.galleryTitle)}${dTime ? ` · ${escapeHtml(dTime)}` : ''}
+                    </div>
+                  </td>
+                </tr>
+              </table>`;
+            })
+            .join('')
+        : `<div style="padding:14px 16px;background-color:#15171c;border:1px solid #262932;border-radius:12px;font-size:13px;color:#d4d4d8;line-height:1.5;">
+            Se registraron descargas recientes de tus clientes (total acumulado: <strong style="color:#ffffff;">${params.totalDownloads}</strong>). Tus entregas siguen generando valor.
+          </div>`;
+
+    downloadsSectionHtml = `
+      <tr>
+        <td style="padding:0 0 18px 0;">
+          <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#38bdf8;font-weight:700;margin-bottom:8px;">
+            ⬇ Entregas y Descargas Recientes
+          </div>
+          ${cardsMarkup}
+        </td>
+      </tr>`;
+  }
+
+  // Galleries Showcase E-Cards
+  const showcaseGalleries: Array<{ gallery: GalleryRecord; label: string; color: string }> = [];
+  for (const g of params.newGalleries.slice(0, 3)) {
+    showcaseGalleries.push({ gallery: g, label: '✨ NUEVA COLECCIÓN', color: '#34d399' });
+  }
+  for (const g of params.updatedGalleries.slice(0, 3)) {
+    showcaseGalleries.push({ gallery: g, label: '✦ GALERÍA ACTUALIZADA', color: '#fbbf24' });
+  }
+  if (showcaseGalleries.length === 0 && (params.isPreview || sortedByViews.length > 0)) {
+    for (const g of sortedByViews.slice(0, 2)) {
+      showcaseGalleries.push({ gallery: g, label: '★ COLECCIÓN DESTACADA', color: '#f59e0b' });
+    }
+  }
+
+  const galleriesSectionHtml =
+    showcaseGalleries.length > 0
+      ? `<tr>
+          <td style="padding:0 0 18px 0;">
+            <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#34d399;font-weight:700;margin-bottom:8px;">
+              ✦ Vitrina de Colecciones y Portafolio
+            </div>
+            ${showcaseGalleries
+              .map((entry) =>
+                renderGalleryShowcaseECard({
+                  gallery: entry.gallery,
+                  studioUrl,
+                  tagLabel: entry.label,
+                  tagColor: entry.color,
+                })
+              )
+              .join('')}
+          </td>
+        </tr>`
+      : '';
+
+  // Inquiries & Platform Leads
+  const alertsMarkup: string[] = [];
   if (params.hasNewInquiries) {
-    itemsHtml.push(`
-      <tr>
-        <td style="padding:14px 16px;background:#14161a;border:1px solid #262930;border-radius:12px;">
-          <div style="font-size:13px;font-weight:700;color:#fbbf24;margin-bottom:4px;">Nuevas cotizaciones o mensajes de clientes</div>
-          <div style="font-size:13px;color:#d4d4d8;line-height:1.5;">
-            Tu espacio recibió nuevas solicitudes de contacto desde tu portafolio (total acumulado: <strong>${params.totalInquiries}</strong>). Revisa los datos del cliente en tu panel seguro.
-          </div>
-        </td>
-      </tr>
-      <tr><td style="height:10px;"></td></tr>
-    `);
+    alertsMarkup.push(`
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:linear-gradient(135deg,#201a10 0%,#15171c 100%);border:1px solid #523b16;border-radius:12px;margin-bottom:10px;">
+        <tr>
+          <td style="padding:14px 16px;">
+            <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#fbbf24;font-weight:700;margin-bottom:4px;">
+              ✉ Nueva Solicitud de Cliente
+            </div>
+            <div style="font-size:13px;color:#f4f4f5;line-height:1.5;">
+              Llegó una nueva cotización o mensaje de contacto desde tu portafolio (acumulado: <strong>${params.totalInquiries}</strong>). Responde rápido desde tu Panel Admin para cerrar la fecha.
+            </div>
+          </td>
+        </tr>
+      </table>`);
   }
-
   if (params.hasPlatformLeads) {
-    itemsHtml.push(`
-      <tr>
-        <td style="padding:14px 16px;background:#14161a;border:1px solid #262930;border-radius:12px;">
-          <div style="font-size:13px;font-weight:700;color:#fbbf24;margin-bottom:4px;">Nuevas solicitudes de fotógrafos para StudioPhoto</div>
-          <div style="font-size:13px;color:#d4d4d8;line-height:1.5;">
-            Llegaron nuevas solicitudes de contratación desde la página principal de StudioPhoto.
-          </div>
-        </td>
-      </tr>
-      <tr><td style="height:10px;"></td></tr>
-    `);
+    alertsMarkup.push(`
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:linear-gradient(135deg,#201a10 0%,#15171c 100%);border:1px solid #523b16;border-radius:12px;margin-bottom:10px;">
+        <tr>
+          <td style="padding:14px 16px;">
+            <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#fbbf24;font-weight:700;margin-bottom:4px;">
+              ★ Nuevo Prospecto para StudioPhoto
+            </div>
+            <div style="font-size:13px;color:#f4f4f5;line-height:1.5;">
+              Un fotógrafo solicitó cotización o activación desde la portada principal de StudioPhoto.
+            </div>
+          </td>
+        </tr>
+      </table>`);
   }
-
-  if (params.hasNewDownloads) {
-    itemsHtml.push(`
-      <tr>
-        <td style="padding:14px 16px;background:#14161a;border:1px solid #262930;border-radius:12px;">
-          <div style="font-size:13px;font-weight:700;color:#38bdf8;margin-bottom:4px;">Actividad de descargas en tus galerías</div>
-          <div style="font-size:13px;color:#d4d4d8;line-height:1.5;">
-            Se registraron nuevas descargas de fotografías o ZIPs por parte de tus clientes (total acumulado: <strong>${params.totalDownloads}</strong>).
-          </div>
-        </td>
-      </tr>
-      <tr><td style="height:10px;"></td></tr>
-    `);
-  }
-
-  if (params.hasNewFavorites) {
-    itemsHtml.push(`
-      <tr>
-        <td style="padding:14px 16px;background:#14161a;border:1px solid #262930;border-radius:12px;">
-          <div style="font-size:13px;font-weight:700;color:#fb7185;margin-bottom:4px;">Nuevas fotos marcadas como favoritas</div>
-          <div style="font-size:13px;color:#d4d4d8;line-height:1.5;">
-            Tus clientes agregaron nuevas fotografías a su selección de favoritos (total acumulado: <strong>${params.totalFavorites}</strong>).
-          </div>
-        </td>
-      </tr>
-      <tr><td style="height:10px;"></td></tr>
-    `);
-  }
-
-  if (params.newGalleries.length > 0 || params.updatedGalleries.length > 0) {
-    const galleryLines: string[] = [];
-    for (const g of params.newGalleries.slice(0, 6)) {
-      galleryLines.push(
-        `<li style="margin:4px 0;"><strong>Nueva galería:</strong> ${escapeHtml(g.title || 'Sin título')} (${g.photosCount} fotos)</li>`
-      );
-    }
-    for (const g of params.updatedGalleries.slice(0, 6)) {
-      galleryLines.push(
-        `<li style="margin:4px 0;"><strong>Actualizada:</strong> ${escapeHtml(g.title || 'Sin título')} (${g.photosCount} fotos · ${Number(g.viewsCount || 0)} vistas)</li>`
-      );
-    }
-
-    itemsHtml.push(`
-      <tr>
-        <td style="padding:14px 16px;background:#14161a;border:1px solid #262930;border-radius:12px;">
-          <div style="font-size:13px;font-weight:700;color:#34d399;margin-bottom:6px;">Movimiento en colecciones y entregas</div>
-          <ul style="margin:0;padding-left:18px;font-size:13px;color:#d4d4d8;line-height:1.5;">
-            ${galleryLines.join('')}
-          </ul>
-        </td>
-      </tr>
-      <tr><td style="height:10px;"></td></tr>
-    `);
-  }
-
   if (params.siteUpdated) {
-    itemsHtml.push(`
-      <tr>
-        <td style="padding:14px 16px;background:#14161a;border:1px solid #262930;border-radius:12px;">
-          <div style="font-size:13px;font-weight:700;color:#e4e4e7;margin-bottom:4px;">Cambios en la configuración del estudio</div>
-          <div style="font-size:13px;color:#a1a1aa;line-height:1.5;">
-            Se guardaron actualizaciones recientes en la presentación, diseño o textos de tu espacio fotográfico.
-          </div>
-        </td>
-      </tr>
-      <tr><td style="height:10px;"></td></tr>
-    `);
+    alertsMarkup.push(`
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#15171c;border:1px solid #262932;border-radius:12px;margin-bottom:10px;">
+        <tr>
+          <td style="padding:13px 16px;">
+            <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#e4e4e7;font-weight:700;margin-bottom:3px;">
+              ⚙ Portafolio y Estética Actualizados
+            </div>
+            <div style="font-size:12px;color:#a1a1aa;line-height:1.45;">
+              Se publicaron cambios recientes en el diseño, textos o portada de <strong style="color:#e4e4e7;">${escapeHtml(
+                params.brandName
+              )}</strong>.
+            </div>
+          </td>
+        </tr>
+      </table>`);
   }
+
+  const alertsSectionHtml =
+    alertsMarkup.length > 0
+      ? `<tr><td style="padding:0 0 10px 0;">${alertsMarkup.join('')}</td></tr>`
+      : '';
+
+  const preheaderText = `${params.brandName} · ${params.totalFavorites} favoritos, ${params.totalDownloads} descargas y ${params.totalViews} vistas en tu portafolio.`;
 
   return `<!DOCTYPE html>
 <html lang="es">
-<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${escapeHtml(params.slotTitle)} · ${escapeHtml(params.brandName)}</title>
+</head>
 <body style="margin:0;padding:0;background-color:#09090b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#f4f4f5;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#09090b;padding:28px 14px;">
+  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;color:#09090b;">
+    ${escapeHtml(preheaderText)}
+  </div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#09090b;padding:24px 12px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#0f1013;border:1px solid #27272a;border-radius:18px;overflow:hidden;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#0f1013;border:1px solid #27272a;border-radius:18px;overflow:hidden;">
+          <!-- Gold Editorial Hairline -->
           <tr>
-            <td style="padding:26px 26px 18px;border-bottom:1px solid #1f2025;background:linear-gradient(135deg,#131419 0%,#0f1013 100%);">
-              <div style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#f59e0b;font-weight:700;margin-bottom:8px;">
-                ${escapeHtml(params.slotBadge)}
-              </div>
-              <h1 style="margin:0 0 6px;font-size:22px;line-height:1.25;font-weight:700;color:#ffffff;">
-                ${escapeHtml(params.slotTitle)} · ${escapeHtml(params.brandName)}
+            <td style="height:3px;background:linear-gradient(90deg,#d97706 0%,#fbbf24 50%,#f59e0b 100%);font-size:0;line-height:0;">&nbsp;</td>
+          </tr>
+
+          <!-- Magazine Header -->
+          <tr>
+            <td style="padding:24px 24px 18px 24px;background:linear-gradient(180deg,#14161c 0%,#0f1013 100%);border-bottom:1px solid #1f2128;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td valign="middle">
+                    ${
+                      safeLogoUrl
+                        ? `<img src="${escapeHtml(safeLogoUrl)}" alt="${escapeHtml(
+                            params.brandName
+                          )}" width="36" height="36" style="display:inline-block;vertical-align:middle;width:36px;height:36px;border-radius:8px;object-fit:cover;border:1px solid #2d313d;margin-right:10px;" />`
+                        : ''
+                    }
+                    <span style="display:inline-block;vertical-align:middle;font-size:13px;font-weight:700;letter-spacing:0.06em;color:#ffffff;text-transform:uppercase;">
+                      ${escapeHtml(params.brandName)}
+                    </span>
+                  </td>
+                  <td align="right" valign="middle">
+                    <span style="display:inline-block;padding:4px 9px;border-radius:5px;background-color:#1e1910;border:1px solid #4a3714;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#fbbf24;font-weight:700;">
+                      ${escapeHtml(params.slotBadge)}
+                    </span>
+                  </td>
+                </tr>
+              </table>
+
+              <h1 style="margin:16px 0 6px;font-family:Georgia,'Times New Roman',serif;font-size:26px;line-height:1.2;font-weight:700;color:#ffffff;">
+                ${escapeHtml(params.slotTitle)}
               </h1>
-              <p style="margin:0;font-size:13px;color:#a1a1aa;text-transform:capitalize;">
-                ${escapeHtml(params.readableDate)} · Boletín automático de tu espacio fotográfico
+              <p style="margin:0;font-size:13px;color:#a1a1aa;line-height:1.45;text-transform:capitalize;">
+                ${escapeHtml(params.readableDate)} · <span style="text-transform:none;color:#d4d4d8;">${escapeHtml(
+                  params.tagline || 'Tu portafolio sigue cautivando miradas y generando momentos inolvidables.'
+                )}</span>
               </p>
             </td>
           </tr>
+
+          ${
+            bannerImageUrl
+              ? `<tr>
+                  <td style="padding:18px 24px 0 24px;">
+                    <a href="${escapeHtml(studioUrl)}" target="_blank" rel="noopener noreferrer" style="display:block;border-radius:14px;overflow:hidden;border:1px solid #272932;text-decoration:none;">
+                      <img src="${escapeHtml(bannerImageUrl)}" alt="${escapeHtml(
+                        params.brandName
+                      )}" width="552" style="display:block;width:100%;height:185px;object-fit:cover;border:0;" />
+                    </a>
+                  </td>
+                </tr>`
+              : ''
+          }
+
+          <!-- 4 KPI E-Tiles -->
           <tr>
-            <td style="padding:22px 26px;">
+            <td style="padding:18px 24px 14px 24px;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
-                ${itemsHtml.join('')}
-              </table>
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:16px;">
                 <tr>
-                  <td align="left">
-                    <a href="${escapeHtml(studioUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:12px 22px;background-color:#f59e0b;color:#09090b;font-size:13px;font-weight:700;text-decoration:none;border-radius:10px;">
-                      Abrir mi espacio y panel seguro
+                  <td width="25%" valign="top" style="padding-right:5px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#15171c;border:1px solid ${
+                      params.hasNewFavorites ? '#6e2334' : '#262932'
+                    };border-radius:10px;">
+                      <tr>
+                        <td style="padding:10px 8px;text-align:center;">
+                          <div style="font-size:18px;font-weight:800;color:#fb7185;line-height:1.1;">${params.totalFavorites}</div>
+                          <div style="font-size:10px;letter-spacing:0.08em;text-transform:uppercase;color:#a1a1aa;margin-top:4px;">Favoritas</div>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                  <td width="25%" valign="top" style="padding:0 3px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#15171c;border:1px solid ${
+                      params.hasNewDownloads ? '#1b4d69' : '#262932'
+                    };border-radius:10px;">
+                      <tr>
+                        <td style="padding:10px 8px;text-align:center;">
+                          <div style="font-size:18px;font-weight:800;color:#38bdf8;line-height:1.1;">${params.totalDownloads}</div>
+                          <div style="font-size:10px;letter-spacing:0.08em;text-transform:uppercase;color:#a1a1aa;margin-top:4px;">Descargas</div>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                  <td width="25%" valign="top" style="padding:0 3px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#15171c;border:1px solid #262932;border-radius:10px;">
+                      <tr>
+                        <td style="padding:10px 8px;text-align:center;">
+                          <div style="font-size:18px;font-weight:800;color:#34d399;line-height:1.1;">${params.totalViews}</div>
+                          <div style="font-size:10px;letter-spacing:0.08em;text-transform:uppercase;color:#a1a1aa;margin-top:4px;">Vistas</div>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                  <td width="25%" valign="top" style="padding-left:5px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#15171c;border:1px solid ${
+                      params.hasNewInquiries ? '#5e4315' : '#262932'
+                    };border-radius:10px;">
+                      <tr>
+                        <td style="padding:10px 8px;text-align:center;">
+                          <div style="font-size:18px;font-weight:800;color:#fbbf24;line-height:1.1;">${params.totalInquiries}</div>
+                          <div style="font-size:10px;letter-spacing:0.08em;text-transform:uppercase;color:#a1a1aa;margin-top:4px;">Contactos</div>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Main Editorial E-Cards -->
+          <tr>
+            <td style="padding:4px 24px 22px 24px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                ${alertsSectionHtml}
+                ${favoritesSectionHtml}
+                ${downloadsSectionHtml}
+                ${galleriesSectionHtml}
+              </table>
+
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:8px;">
+                <tr>
+                  <td align="center" style="padding-top:6px;">
+                    <a href="${escapeHtml(studioUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 26px;background:linear-gradient(135deg,#f59e0b 0%,#fbbf24 100%);color:#09090b;font-size:13px;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;text-decoration:none;border-radius:10px;">
+                      Abrir Portafolio y Panel del Estudio
+                    </a>
+                  </td>
+                </tr>
+                <tr>
+                  <td align="center" style="padding-top:10px;">
+                    <a href="${escapeHtml(PLATFORM_BASE_URL + '/manual')}" target="_blank" rel="noopener noreferrer" style="font-size:12px;color:#a1a1aa;text-decoration:underline;">
+                      Ver Guía Rápida y Manual de Galerías
                     </a>
                   </td>
                 </tr>
               </table>
             </td>
           </tr>
+
+          <!-- Editorial Footer -->
           <tr>
-            <td style="padding:16px 26px;background-color:#0b0c0f;border-top:1px solid #1f2025;font-size:11px;color:#71717a;line-height:1.5;">
-              Este boletín se envía automáticamente hasta 3 veces al día (mañana, tarde y noche, respetando horario de descanso de 22:00 a 09:00 h) únicamente cuando tu estudio registra actividad nueva.
+            <td style="padding:16px 24px;background-color:#0b0c0f;border-top:1px solid #1f2128;font-size:11px;color:#71717a;line-height:1.55;text-align:center;">
+              Boletín visual automático de <strong style="color:#a1a1aa;">StudioPhoto</strong> · Se envía únicamente cuando tu estudio registra actividad nueva (09:00, 14:00 y 20:00 h CDMX, respetando descanso nocturno).
+              ${
+                params.diagnosticFooter
+                  ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid #1a1c22;color:#52525b;">${escapeHtml(
+                      params.diagnosticFooter
+                    )}</div>`
+                  : ''
+              }
             </td>
           </tr>
         </table>
@@ -597,7 +1252,7 @@ export default async function handler(req: any, res: any) {
   const now = new Date();
   const { mxDate, yesterdayMxDate, mxHour, mxMinute, readableDate } = getMexicoTimeParts(now);
 
-  // Direct SMTP test triggered manually by verified Super Admin from Root Console
+  // Direct SMTP test triggered manually by verified Super Admin from Root Console -> sends live Visual E-Cards Preview
   if (isSuperAdminAuthorized && adminAction === 'test_smtp') {
     const transporter = nodemailer.createTransport({
       host: smtpHost,
@@ -610,12 +1265,57 @@ export default async function handler(req: any, res: any) {
     });
     try {
       await transporter.verify();
+      let snapshot: StudioDatasetSnapshot | null = null;
+      try {
+        snapshot = await fetchStudioDatasetSnapshot();
+      } catch {
+        snapshot = null;
+      }
+
+      const studio = snapshot?.studiosMap.get(DEFAULT_TENANT_ID) || FALLBACK_PRIMARY_STUDIO;
+      const studioGalleries = snapshot?.galleriesByTenant.get(studio.id) || [];
+      const studioSite = snapshot?.siteConfigByTenant.get(studio.id);
+      const activity = snapshot?.activityByTenant.get(studio.id);
+      const totalViews = studioGalleries.reduce((acc, g) => acc + Number(g.viewsCount || 0), 0);
+
+      const previewHtml = buildNewsletterHtml({
+        brandName: studioSite?.brandName || studio.brandName,
+        studioSlug: studio.slug,
+        studioLogoUrl: studioSite?.logoUrl,
+        heroBannerUrl: studioSite?.heroImageUrl,
+        tagline: studioSite?.tagline,
+        slotTitle: 'Boletín Visual de Portafolio',
+        slotBadge: 'VISTA PREVIA · E-CARDS',
+        readableDate,
+        windowStartMs: 0,
+        hasNewInquiries: (activity?.inquiriesCount || 0) > 0,
+        hasNewDownloads: (activity?.downloadsCount || 0) > 0,
+        hasNewFavorites: (activity?.favoritesCount || 0) > 0,
+        hasPlatformLeads: false,
+        totalInquiries: activity?.inquiriesCount || 0,
+        totalDownloads: activity?.downloadsCount || 0,
+        totalFavorites: activity?.favoritesCount || 0,
+        totalViews,
+        recentFavorites: activity?.recentFavorites || [],
+        recentDownloads: activity?.recentDownloads || [],
+        allGalleries: studioGalleries,
+        newGalleries: [],
+        updatedGalleries: [],
+        siteUpdated: false,
+        isPreview: true,
+        diagnosticFooter: `SMTP verificado: ${smtpHost}:${smtpPort} (${smtpUser}) · Hora México: ${mxDate} ${String(
+          mxHour
+        ).padStart(2, '0')}:${String(mxMinute).padStart(2, '0')} h · CRON_SECRET: ${
+          cronSecret ? 'Configurado' : 'Pendiente'
+        }`,
+      });
+
       const testRecipient = SUPER_ADMIN_EMAIL;
       const info = await transporter.sendMail({
         from: smtpFrom,
         to: testRecipient,
-        subject: `Prueba SMTP Exitosa · StudioPhoto (${mxDate})`,
-        html: `<!DOCTYPE html><html lang="es"><body style="margin:0;padding:24px;background:#09090b;color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"><div style="max-width:520px;margin:0 auto;background:#0f1013;border:1px solid #27272a;border-radius:16px;padding:24px;"><div style="font-size:11px;letter-spacing:0.15em;text-transform:uppercase;color:#f59e0b;font-weight:700;margin-bottom:8px;">Diagnóstico SMTP · StudioPhoto</div><h2 style="margin:0 0 10px;color:#fff;font-size:20px;">Conexión de correo verificada</h2><p style="margin:0 0 12px;font-size:13px;color:#d4d4d8;line-height:1.5;">El servidor SMTP (<strong>${escapeHtml(smtpHost)}:${smtpPort}</strong>) con la cuenta <strong>${escapeHtml(smtpUser)}</strong> está funcionando correctamente en Vercel.</p><p style="margin:0;font-size:12px;color:#a1a1aa;">Hora México: ${mxDate} ${String(mxHour).padStart(2, '0')}:${String(mxMinute).padStart(2, '0')} h · CRON_SECRET configurado: ${cronSecret ? 'Sí' : 'No'}</p></div></body></html>`,
+        subject: `Vista Previa Boletín E-Cards · ${studio.brandName} · StudioPhoto`,
+        html: previewHtml,
       });
       res.statusCode = 200;
       res.setHeader('Content-Type', 'application/json');
@@ -675,84 +1375,8 @@ export default async function handler(req: any, res: any) {
   const windowStartMs = resolveWindowStartMs(slot, mxDate, yesterdayMxDate, now.getTime());
 
   try {
-    const [photographerDocs, galleryDocs, siteConfigDocs, activityDocs] = await Promise.all([
-      fetchFirestoreCollection('photographers'),
-      fetchFirestoreCollection('galleries'),
-      fetchFirestoreCollection('siteConfig'),
-      fetchFirestoreCollection('studioActivity'),
-    ]);
-
-    const studiosMap = new Map<string, PhotographerRecord>();
-    for (const item of photographerDocs) {
-      const p = item.data;
-      const id = String(p.id || item.docId || '').trim();
-      if (!id || !p.slug) continue;
-      studiosMap.set(id, {
-        id,
-        slug: String(p.slug),
-        name: String(p.name || 'Fotógrafo'),
-        brandName: String(p.brandName || p.name || id),
-        email: String(p.email || ''),
-        reportEmail: typeof p.reportEmail === 'string' ? p.reportEmail : undefined,
-        active: p.active !== false,
-        isDefault: Boolean(p.isDefault),
-        validFrom: typeof p.validFrom === 'string' ? p.validFrom : '',
-        validUntil: typeof p.validUntil === 'string' ? p.validUntil : '',
-      });
-    }
-    if (!studiosMap.has(DEFAULT_TENANT_ID)) {
-      studiosMap.set(DEFAULT_TENANT_ID, FALLBACK_PRIMARY_STUDIO);
-    }
-
-    const galleriesByTenant = new Map<string, GalleryRecord[]>();
-    for (const item of galleryDocs) {
-      const g = item.data;
-      const tenantId = String(g.photographerId || DEFAULT_TENANT_ID).trim() || DEFAULT_TENANT_ID;
-      const list = galleriesByTenant.get(tenantId) || [];
-      list.push({
-        id: String(g.id || item.docId),
-        photographerId: tenantId,
-        title: typeof g.title === 'string' ? g.title : 'Galería',
-        createdAt: typeof g.createdAt === 'string' ? g.createdAt : undefined,
-        updatedAt: typeof g.updatedAt === 'string' ? g.updatedAt : undefined,
-        viewsCount: typeof g.viewsCount === 'number' ? g.viewsCount : 0,
-        photosCount: Array.isArray(g.photos) ? g.photos.length : 0,
-      });
-      galleriesByTenant.set(tenantId, list);
-    }
-
-    const siteConfigByTenant = new Map<string, SiteConfigRecord>();
-    for (const item of siteConfigDocs) {
-      const c = item.data;
-      const docId = String(c.id || item.docId);
-      if (docId === 'platform_pricing') continue;
-      const tenantId =
-        docId === 'main'
-          ? DEFAULT_TENANT_ID
-          : String(c.photographerId || docId).trim() || DEFAULT_TENANT_ID;
-      siteConfigByTenant.set(tenantId, {
-        id: docId,
-        photographerId: tenantId,
-        updatedAt: typeof c.updatedAt === 'string' ? c.updatedAt : undefined,
-      });
-    }
-
-    const activityByTenant = new Map<string, StudioActivityRecord>();
-    for (const item of activityDocs) {
-      const a = item.data;
-      const tenantId = String(a.photographerId || item.docId).trim();
-      if (!tenantId) continue;
-      activityByTenant.set(tenantId, {
-        photographerId: tenantId,
-        inquiriesCount: Number(a.inquiriesCount || 0),
-        downloadsCount: Number(a.downloadsCount || 0),
-        favoritesCount: Number(a.favoritesCount || 0),
-        lastInquiryAt: typeof a.lastInquiryAt === 'string' ? a.lastInquiryAt : undefined,
-        lastDownloadAt: typeof a.lastDownloadAt === 'string' ? a.lastDownloadAt : undefined,
-        lastFavoriteAt: typeof a.lastFavoriteAt === 'string' ? a.lastFavoriteAt : undefined,
-        updatedAt: typeof a.updatedAt === 'string' ? a.updatedAt : undefined,
-      });
-    }
+    const { studiosMap, galleriesByTenant, siteConfigByTenant, activityByTenant } =
+      await fetchStudioDatasetSnapshot();
 
     const transporter = nodemailer.createTransport({
       host: smtpHost,
@@ -822,12 +1446,18 @@ export default async function handler(req: any, res: any) {
         continue;
       }
 
+      const totalViews = studioGalleries.reduce((acc, g) => acc + Number(g.viewsCount || 0), 0);
+
       const html = buildNewsletterHtml({
-        brandName: studio.brandName,
+        brandName: studioSite?.brandName || studio.brandName,
         studioSlug: studio.slug,
+        studioLogoUrl: studioSite?.logoUrl,
+        heroBannerUrl: studioSite?.heroImageUrl,
+        tagline: studioSite?.tagline,
         slotTitle,
         slotBadge,
         readableDate,
+        windowStartMs,
         hasNewInquiries,
         hasNewDownloads,
         hasNewFavorites,
@@ -835,6 +1465,10 @@ export default async function handler(req: any, res: any) {
         totalInquiries: activity?.inquiriesCount || 0,
         totalDownloads: activity?.downloadsCount || 0,
         totalFavorites: activity?.favoritesCount || 0,
+        totalViews,
+        recentFavorites: activity?.recentFavorites || [],
+        recentDownloads: activity?.recentDownloads || [],
+        allGalleries: studioGalleries,
         newGalleries,
         updatedGalleries,
         siteUpdated,

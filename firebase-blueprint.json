@@ -180,6 +180,8 @@
         "lastInquiryAt": { "type": "string", "maxLength": 64 },
         "lastDownloadAt": { "type": "string", "maxLength": 64 },
         "lastFavoriteAt": { "type": "string", "maxLength": 64 },
+        "recentFavorites": { "type": "array", "maxItems": 8 },
+        "recentDownloads": { "type": "array", "maxItems": 6 },
         "updatedAt": { "type": "string", "minLength": 1, "maxLength": 64 }
       },
       "required": ["photographerId", "updatedAt"]
