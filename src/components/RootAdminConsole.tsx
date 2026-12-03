@@ -18,7 +18,10 @@ import {
   Copy,
   Check,
   Tag,
+  Send,
+  AlertCircle,
 } from 'lucide-react';
+import { auth } from '../services/firebase';
 import {
   BookingInquiry,
   Gallery,
@@ -118,6 +121,12 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
     totalBytes: number;
   } | null>(null);
   const [isLoadingStats, setIsLoadingStats] = useState(false);
+  const [smtpActionLoading, setSmtpActionLoading] = useState<'test_smtp' | 'run_digest' | null>(null);
+  const [smtpDiagnostic, setSmtpDiagnostic] = useState<{
+    ok: boolean;
+    message: string;
+    details?: string;
+  } | null>(null);
 
   // Subscribe to selected photographer resources when editing a studio
   useEffect(() => {
@@ -261,6 +270,64 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
         title: 'No se pudo eliminar',
         message: formatFirestoreErrorReason(err),
       });
+    }
+  };
+
+  const handleSmtpAction = async (action: 'test_smtp' | 'run_digest') => {
+    setSmtpDiagnostic(null);
+    const fbUser = auth?.currentUser;
+    if (!fbUser) {
+      setSmtpDiagnostic({
+        ok: false,
+        message: 'Primero conecta tu cuenta de Google en el banner superior para autorizar la prueba.',
+      });
+      return;
+    }
+    setSmtpActionLoading(action);
+    try {
+      const idToken = await fbUser.getIdToken();
+      const response = await fetch('/api/newsletter-digest', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Firebase-Id-Token': idToken,
+        },
+        body: JSON.stringify({ action }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setSmtpDiagnostic({
+          ok: false,
+          message: payload?.error || `Error HTTP ${response.status} al ejecutar ${action}.`,
+        });
+        return;
+      }
+      if (action === 'test_smtp') {
+        setSmtpDiagnostic({
+          ok: true,
+          message: `Correo de prueba enviado a ${payload.recipient || 'casm830903@gmail.com'}. Revisa tu bandeja (y Spam por si acaso).`,
+          details: `SMTP ${payload.smtpHost || 'smtp.gmail.com'}:${payload.smtpPort || 465} · CRON_SECRET: ${
+            payload.cronSecretConfigured ? 'OK' : 'Faltante'
+          }`,
+        });
+      } else {
+        const list = Array.isArray(payload.results) ? payload.results : [];
+        const summary = list
+          .map((r: any) => `${r.studioId}: ${r.status}${r.reason ? ` (${r.reason})` : ''}`)
+          .join(' · ');
+        setSmtpDiagnostic({
+          ok: true,
+          message: `Revisión ejecutada (horario "${payload.slot}", hora CDMX ${String(payload.mxHour ?? '').padStart(2, '0')}h).`,
+          details: summary || 'Sin estudios procesados.',
+        });
+      }
+    } catch (err: any) {
+      setSmtpDiagnostic({
+        ok: false,
+        message: err?.message || 'No se pudo contactar al endpoint /api/newsletter-digest.',
+      });
+    } finally {
+      setSmtpActionLoading(null);
     }
   };
 
@@ -685,6 +752,71 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
                 ))}
               </div>
             )}
+
+            {/* SMTP & Automated Digest Diagnostics */}
+            <div className="pt-6 border-t border-white/10 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <span className="text-[10px] font-mono uppercase tracking-widest text-amber-400">
+                    Boletín Automático · Vercel Cron + SMTP
+                  </span>
+                  <h3 className="font-editorial text-xl text-white mt-0.5">
+                    Diagnóstico y Prueba de Correo
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
+                    Los boletines se envían a las 09:00, 14:00 y 20:00 h (CDMX) solo cuando un estudio registra novedades en ese bloque horario. Usa estos botones para verificar tus variables <code className="text-zinc-200">SMTP_USER</code> y <code className="text-zinc-200">SMTP_PASS</code> en Vercel al instante.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={smtpActionLoading !== null}
+                    onClick={() => handleSmtpAction('test_smtp')}
+                    className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-xs uppercase tracking-wider flex items-center gap-2 disabled:opacity-50"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>
+                      {smtpActionLoading === 'test_smtp' ? 'Enviando...' : 'Probar SMTP'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={smtpActionLoading !== null}
+                    onClick={() => handleSmtpAction('run_digest')}
+                    className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-zinc-200 text-xs font-mono uppercase tracking-wider flex items-center gap-2 disabled:opacity-50"
+                  >
+                    <Mail className="w-3.5 h-3.5 text-amber-400" />
+                    <span>
+                      {smtpActionLoading === 'run_digest' ? 'Revisando...' : 'Ejecutar Boletín'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {smtpDiagnostic && (
+                <div
+                  className={`p-4 rounded-2xl border text-xs space-y-1 ${
+                    smtpDiagnostic.ok
+                      ? 'bg-emerald-950/35 border-emerald-500/35 text-emerald-200'
+                      : 'bg-red-950/35 border-red-500/35 text-red-200'
+                  }`}
+                >
+                  <div className="flex items-start gap-2 font-medium">
+                    {smtpDiagnostic.ok ? (
+                      <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                    )}
+                    <span>{smtpDiagnostic.message}</span>
+                  </div>
+                  {smtpDiagnostic.details && (
+                    <p className="text-[11px] font-mono opacity-85 pl-6">{smtpDiagnostic.details}</p>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </main>

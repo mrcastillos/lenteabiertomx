@@ -73,6 +73,7 @@ interface StudioActivityRecord {
 const DEFAULT_TENANT_ID = 'lenteabiertomx';
 const PLATFORM_TENANT_ID = '__platform__';
 const PLATFORM_BASE_URL = 'https://studiophotomx.vercel.app';
+const SUPER_ADMIN_EMAIL = 'casm830903@gmail.com';
 const TIMEZONE = 'America/Mexico_City';
 
 // Warm-instance deduplication guard so retries within the same slot cannot double-send.
@@ -102,6 +103,66 @@ function escapeHtml(raw: unknown): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+async function readJsonBody(req: any): Promise<Record<string, any>> {
+  if (req?.body && typeof req.body === 'object') {
+    return req.body as Record<string, any>;
+  }
+  if (typeof req?.body === 'string' && req.body.trim()) {
+    try {
+      return JSON.parse(req.body);
+    } catch {
+      return {};
+    }
+  }
+  try {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    const raw = Buffer.concat(chunks).toString('utf8').trim();
+    if (!raw) return {};
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+async function verifySuperAdminFirebaseToken(idToken: string): Promise<boolean> {
+  if (!idToken) return false;
+  const firebaseConfig = loadFirebaseConfig();
+  const apiKey = (process.env.FIREBASE_API_KEY || firebaseConfig.apiKey || '').trim();
+  if (!apiKey) return false;
+
+  try {
+    const res = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      }
+    );
+    if (!res.ok) return false;
+    const data = (await res.json()) as {
+      users?: Array<{ email?: string; emailVerified?: boolean }>;
+    };
+    const user = Array.isArray(data?.users) ? data.users[0] : null;
+    if (!user?.email || user.emailVerified !== true) return false;
+    return user.email.trim().toLowerCase() === SUPER_ADMIN_EMAIL;
+  } catch {
+    return false;
+  }
+}
+
+function formatSmtpDiagnostic(err: any): string {
+  const raw = err?.message ? String(err.message) : 'Error desconocido de SMTP';
+  const code = String(err?.code || err?.responseCode || '');
+  if (raw.includes('535') || raw.toLowerCase().includes('username and password not accepted') || code === 'EAUTH') {
+    return `Autenticación SMTP rechazada (${raw.slice(0, 140)}). Si usas Gmail, verifica que SMTP_PASS sea una "Contraseña de aplicación" de 16 letras (no tu contraseña normal de Google).`;
+  }
+  return raw.slice(0, 220);
 }
 
 function decodeFirestoreValue(val: any): any {
@@ -484,36 +545,37 @@ export default async function handler(req: any, res: any) {
   }
 
   const cronSecret = (process.env.CRON_SECRET || '').trim();
-  if (!cronSecret) {
-    res.statusCode = 503;
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ error: 'CRON_SECRET no está configurado en el servidor.' }));
-    return;
-  }
-
   const authHeader = String(req.headers?.authorization || '');
   const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (!bearerToken || !safeSecretEqual(cronSecret, bearerToken)) {
+  const firebaseIdToken = String(req.headers?.['x-firebase-id-token'] || '').trim();
+
+  const isCronAuthorized = Boolean(cronSecret && bearerToken && safeSecretEqual(cronSecret, bearerToken));
+  const isSuperAdminAuthorized =
+    !isCronAuthorized && firebaseIdToken ? await verifySuperAdminFirebaseToken(firebaseIdToken) : false;
+
+  if (!isCronAuthorized && !isSuperAdminAuthorized) {
+    if (!cronSecret && !firebaseIdToken) {
+      res.statusCode = 503;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ error: 'CRON_SECRET no está configurado en el servidor.' }));
+      return;
+    }
     res.statusCode = 401;
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ error: 'No autorizado' }));
     return;
   }
 
-  const smtpUser = (process.env.SMTP_USER || '').trim();
-  const smtpPass = (process.env.SMTP_PASS || '').trim();
-  if (!smtpUser || !smtpPass) {
-    res.statusCode = 503;
-    res.setHeader('Content-Type', 'application/json');
-    res.end(
-      JSON.stringify({
-        error: 'SMTP_USER y SMTP_PASS no están configurados en el servidor.',
-      })
-    );
-    return;
-  }
+  const body = req.method === 'POST' ? await readJsonBody(req) : {};
+  const adminAction =
+    isSuperAdminAuthorized && typeof body?.action === 'string' ? body.action.trim() : '';
 
+  const smtpUser = (process.env.SMTP_USER || '').trim();
+  const rawSmtpPass = (process.env.SMTP_PASS || '').trim();
   const smtpHost = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
+  const smtpPass = smtpHost.toLowerCase().includes('gmail')
+    ? rawSmtpPass.replace(/\s+/g, '')
+    : rawSmtpPass;
   const smtpPort = Number(process.env.SMTP_PORT || '465') || 465;
   const smtpSecure =
     process.env.SMTP_SECURE !== undefined
@@ -521,10 +583,78 @@ export default async function handler(req: any, res: any) {
       : smtpPort === 465;
   const smtpFrom = (process.env.SMTP_FROM || `StudioPhoto <${smtpUser}>`).trim();
 
+  if (!smtpUser || !smtpPass) {
+    res.statusCode = 503;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(
+      JSON.stringify({
+        error: 'SMTP_USER y SMTP_PASS no están configurados en las variables de entorno de Vercel.',
+      })
+    );
+    return;
+  }
+
   const now = new Date();
   const { mxDate, yesterdayMxDate, mxHour, mxMinute, readableDate } = getMexicoTimeParts(now);
+
+  // Direct SMTP test triggered manually by verified Super Admin from Root Console
+  if (isSuperAdminAuthorized && adminAction === 'test_smtp') {
+    const transporter = nodemailer.createTransport({
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpSecure,
+      auth: {
+        user: smtpUser,
+        pass: smtpPass,
+      },
+    });
+    try {
+      await transporter.verify();
+      const testRecipient = SUPER_ADMIN_EMAIL;
+      const info = await transporter.sendMail({
+        from: smtpFrom,
+        to: testRecipient,
+        subject: `Prueba SMTP Exitosa · StudioPhoto (${mxDate})`,
+        html: `<!DOCTYPE html><html lang="es"><body style="margin:0;padding:24px;background:#09090b;color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"><div style="max-width:520px;margin:0 auto;background:#0f1013;border:1px solid #27272a;border-radius:16px;padding:24px;"><div style="font-size:11px;letter-spacing:0.15em;text-transform:uppercase;color:#f59e0b;font-weight:700;margin-bottom:8px;">Diagnóstico SMTP · StudioPhoto</div><h2 style="margin:0 0 10px;color:#fff;font-size:20px;">Conexión de correo verificada</h2><p style="margin:0 0 12px;font-size:13px;color:#d4d4d8;line-height:1.5;">El servidor SMTP (<strong>${escapeHtml(smtpHost)}:${smtpPort}</strong>) con la cuenta <strong>${escapeHtml(smtpUser)}</strong> está funcionando correctamente en Vercel.</p><p style="margin:0;font-size:12px;color:#a1a1aa;">Hora México: ${mxDate} ${String(mxHour).padStart(2, '0')}:${String(mxMinute).padStart(2, '0')} h · CRON_SECRET configurado: ${cronSecret ? 'Sí' : 'No'}</p></div></body></html>`,
+      });
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(
+        JSON.stringify({
+          ok: true,
+          mode: 'test_smtp',
+          recipient: testRecipient,
+          smtpHost,
+          smtpPort,
+          cronSecretConfigured: Boolean(cronSecret),
+          messageId: info?.messageId,
+          mxDate,
+          mxHour,
+          mxMinute,
+        })
+      );
+      return;
+    } catch (smtpErr: any) {
+      res.statusCode = 500;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(
+        JSON.stringify({
+          error: formatSmtpDiagnostic(smtpErr),
+          smtpHost,
+          smtpPort,
+        })
+      );
+      return;
+    }
+  }
+
   const requestedSlot = typeof req.query?.slot === 'string' ? req.query.slot.trim() : undefined;
-  const slot = resolveSlotFromTime(mxHour, mxMinute, requestedSlot);
+  const forceRunDigest = isSuperAdminAuthorized && adminAction === 'run_digest';
+  let slot = resolveSlotFromTime(mxHour, mxMinute, requestedSlot);
+
+  if (!slot && forceRunDigest) {
+    slot = mxHour < 14 ? 'morning' : mxHour < 19 ? 'afternoon' : 'evening';
+  }
 
   if (!slot) {
     res.statusCode = 200;
@@ -727,7 +857,7 @@ export default async function handler(req: any, res: any) {
         results.push({
           studioId: studio.id,
           status: 'error',
-          reason: mailErr?.message ? String(mailErr.message).slice(0, 200) : 'smtp_error',
+          reason: formatSmtpDiagnostic(mailErr),
         });
       }
     }
