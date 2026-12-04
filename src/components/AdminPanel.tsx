@@ -880,13 +880,47 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       createdAt: new Date().toISOString(),
     };
 
+    setDriveSyncError(null);
     try {
+      const expectedEmail = (activeTenant?.email || cmsContent.contact?.email || '').trim().toLowerCase();
+      let currentFbEmail = (auth?.currentUser?.email || '').trim().toLowerCase();
+      const isAuthorizedFbSession = Boolean(
+        auth?.currentUser &&
+          (currentFbEmail === SUPER_ADMIN_EMAIL ||
+            (!isSuperAdmin && expectedEmail && currentFbEmail === expectedEmail))
+      );
+
+      if (!isAuthorizedFbSession) {
+        const fbUser = await signInWithGoogleAuth();
+        currentFbEmail = (fbUser?.email || '').trim().toLowerCase();
+        const stillUnauthorized =
+          !currentFbEmail ||
+          (currentFbEmail !== SUPER_ADMIN_EMAIL &&
+            (isSuperAdmin || !expectedEmail || currentFbEmail !== expectedEmail));
+        if (stillUnauthorized) {
+          await firebaseSignOut().catch(() => {});
+          setDriveSyncError(
+            `Para guardar la galería en Firestore, autoriza con la cuenta ${
+              isSuperAdmin ? SUPER_ADMIN_EMAIL : activeTenant?.email || SUPER_ADMIN_EMAIL
+            }.`
+          );
+          return;
+        }
+      }
+
       await onSaveGalleries([newGallery, ...galleries]);
       setPreviewedDrivePhotos([]);
       setDriveSyncSuccess('¡Galería creada exitosamente con carpeta Drive vinculada y guardada en Firestore!');
       setActiveTab('galleries');
     } catch (err: any) {
-      setDriveSyncError(err?.message || 'No se pudo guardar la galería en Firestore.');
+      const code = err?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setDriveSyncError(
+          'Se canceló la autorización con Google. Haz clic en «Convertir en Galería» nuevamente para autorizar y guardar en Firestore.'
+        );
+      } else {
+        setDriveSyncError(formatFirestoreErrorReason(err));
+      }
     }
   };
 
@@ -1230,13 +1264,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </div>
       </div>
 
-      {!isSuperAdmin && (
-        <FirebaseAuthBanner
-          expectedEmail={activeTenant?.email || cmsContent.contact?.email}
-          isSuperAdminMode={false}
-          onAuthChanged={(u) => setFirebaseUid(u?.uid || null)}
-        />
-      )}
+      <FirebaseAuthBanner
+        expectedEmail={activeTenant?.email || cmsContent.contact?.email}
+        isSuperAdminMode={isSuperAdmin}
+        onAuthChanged={(u) => setFirebaseUid(u?.uid || null)}
+      />
 
       {needsGoogleDriveApiKey && dismissedApiKeyPrompt && (
         <div className="mb-6 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">

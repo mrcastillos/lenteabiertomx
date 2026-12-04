@@ -1,11 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, AlertTriangle, X, RefreshCw } from 'lucide-react';
-import { CloudFeedbackEvent, subscribeToCloudFeedback } from '../services/cloudFeedback';
+import { CheckCircle2, AlertTriangle, X, RefreshCw, ShieldCheck } from 'lucide-react';
+import {
+  CloudFeedbackEvent,
+  emitCloudStatus,
+  subscribeToCloudFeedback,
+} from '../services/cloudFeedback';
 import { flushPendingCloudLogs, getPendingCloudLogsCount } from '../services/storage';
+import { signInWithGoogleAuth } from '../services/firebase';
 
 export const CloudSyncToast: React.FC = () => {
   const [items, setItems] = useState<CloudFeedbackEvent[]>([]);
   const [isRetrying, setIsRetrying] = useState(false);
+  const [isAuthorizingGoogle, setIsAuthorizingGoogle] = useState(false);
 
   useEffect(() => {
     const timers = new Map<string, number>();
@@ -52,6 +58,30 @@ export const CloudSyncToast: React.FC = () => {
     }
   };
 
+  const handleAuthorizeGoogle = async (id: string) => {
+    setIsAuthorizingGoogle(true);
+    try {
+      const user = await signInWithGoogleAuth();
+      handleDismiss(id);
+      emitCloudStatus({
+        type: 'success',
+        title: 'Sesión de Google autorizada',
+        message: `Conectado como ${user.email || 'usuario verificado'}. Ahora vuelve a presionar Guardar o Crear Galería.`,
+      });
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        emitCloudStatus({
+          type: 'warning',
+          title: 'Autorización pendiente',
+          message: err?.message || 'No se pudo completar el inicio de sesión con Google.',
+        });
+      }
+    } finally {
+      setIsAuthorizingGoogle(false);
+    }
+  };
+
   if (items.length === 0) return null;
 
   const hasErrorModal = items.find((i) => i.type === 'error');
@@ -81,6 +111,17 @@ export const CloudSyncToast: React.FC = () => {
               </p>
 
               <div className="flex flex-wrap items-center gap-2 mt-3">
+                {hasErrorModal.requireGoogleAuth && (
+                  <button
+                    type="button"
+                    disabled={isAuthorizingGoogle}
+                    onClick={() => handleAuthorizeGoogle(hasErrorModal.id)}
+                    className="px-3 py-1.5 rounded-lg bg-white hover:bg-zinc-100 text-zinc-900 text-[11px] font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>{isAuthorizingGoogle ? 'Conectando...' : 'Autorizar con Google'}</span>
+                  </button>
+                )}
                 {(hasErrorModal.allowRetryLogs || getPendingCloudLogsCount() > 0) && (
                   <button
                     type="button"

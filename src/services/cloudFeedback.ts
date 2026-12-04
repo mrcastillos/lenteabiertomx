@@ -7,6 +7,7 @@ export interface CloudFeedbackEvent {
   message: string;
   durationMs?: number;
   allowRetryLogs?: boolean;
+  requireGoogleAuth?: boolean;
 }
 
 type Listener = (event: CloudFeedbackEvent) => void;
@@ -36,6 +37,35 @@ export function emitCloudStatus(
   });
 }
 
+function parseStructuredFirestoreError(
+  raw: string
+): { error?: string; authInfo?: { userId?: string | null; email?: string | null } } | null {
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+export function isFirestorePermissionAuthMissing(err: unknown): boolean {
+  const raw =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'string'
+      ? err
+      : String(err || '');
+  const lower = raw.toLowerCase();
+  const isPerm =
+    lower.includes('permission_denied') ||
+    lower.includes('permission-denied') ||
+    lower.includes('missing or insufficient permissions');
+  if (!isPerm) return false;
+  const parsed = parseStructuredFirestoreError(raw);
+  return !parsed?.authInfo?.userId;
+}
+
 export function formatFirestoreErrorReason(err: unknown): string {
   const raw =
     err instanceof Error
@@ -48,9 +78,6 @@ export function formatFirestoreErrorReason(err: unknown): string {
   if (lower.includes('resource_exhausted') || lower.includes('quota')) {
     return 'Se alcanzó el límite de cuota gratuita diaria de Firestore. Intenta de nuevo cuando se restablezca o revisa tu plan en Firebase.';
   }
-  if (lower.includes('permission_denied') || lower.includes('permission-denied')) {
-    return 'Permiso denegado por las reglas de seguridad de Firestore (verifica tamaño o campos requeridos).';
-  }
   if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network')) {
     return 'Sin conexión o Firestore temporalmente inaccesible.';
   }
@@ -58,12 +85,25 @@ export function formatFirestoreErrorReason(err: unknown): string {
     return 'El documento supera el límite máximo de 1 MB por registro en Firestore.';
   }
 
-  try {
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.error === 'string') {
-      return parsed.error;
+  const parsed = parseStructuredFirestoreError(raw);
+  const innerLower = String(parsed?.error || raw).toLowerCase();
+  if (
+    innerLower.includes('permission_denied') ||
+    innerLower.includes('permission-denied') ||
+    innerLower.includes('missing or insufficient permissions')
+  ) {
+    if (!parsed?.authInfo?.userId) {
+      return 'Tu sesión de Google (Firebase Auth) no está conectada en este navegador. Presiona "Autorizar con Google" para guardar tus cambios en Firestore.';
     }
-  } catch {}
+    if (parsed.authInfo?.email) {
+      return `Permiso denegado en Firestore para ${parsed.authInfo.email}. Verifica que coincida con el correo del estudio o Super Admin, o que la galería cumpla el formato requerido.`;
+    }
+    return 'Permiso denegado por las reglas de seguridad de Firestore (verifica tu sesión de Google o los campos requeridos).';
+  }
+
+  if (parsed && typeof parsed.error === 'string') {
+    return parsed.error;
+  }
 
   return raw.length > 180 ? `${raw.slice(0, 177)}...` : raw;
 }

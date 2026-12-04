@@ -49,7 +49,11 @@ import {
   getGalleryShareUrl,
   flushPendingCloudLogs,
 } from './services/storage';
-import { emitCloudStatus, formatFirestoreErrorReason } from './services/cloudFeedback';
+import {
+  emitCloudStatus,
+  formatFirestoreErrorReason,
+  isFirestorePermissionAuthMissing,
+} from './services/cloudFeedback';
 import {
   getCurrentUser,
   logoutUser,
@@ -83,7 +87,7 @@ import {
   resolveTenantFromList,
   setActiveTenantId,
 } from './services/tenantService';
-import { firebaseSignOut, subscribeToFirebaseAuth } from './services/firebase';
+import { auth, firebaseSignOut, subscribeToFirebaseAuth } from './services/firebase';
 import { DEFAULT_APPEARANCE, getReadableContrastColor, isLightColor } from './utils/themePresets';
 import { ThemePresetContext } from './components/ThemedCameraIcon';
 import { attachGlobalShutterClickListener } from './utils/shutterSound';
@@ -407,6 +411,7 @@ export default function App() {
           title: 'No se guardaron los cambios de la galería en Firestore',
           message: `Galería "${g.title}": ${formatFirestoreErrorReason(e)}`,
           durationMs: 12000,
+          requireGoogleAuth: !auth?.currentUser || isFirestorePermissionAuthMissing(e),
         });
         throw e;
       }
@@ -457,6 +462,7 @@ export default function App() {
         title: 'No se pudo eliminar la galería en Firestore',
         message: formatFirestoreErrorReason(e),
         durationMs: 12000,
+        requireGoogleAuth: !auth?.currentUser || isFirestorePermissionAuthMissing(e),
       });
       throw e;
     }
@@ -501,6 +507,7 @@ export default function App() {
         title: 'No se guardaron los cambios del sitio en Firestore',
         message: formatFirestoreErrorReason(e),
         durationMs: 12000,
+        requireGoogleAuth: !auth?.currentUser || isFirestorePermissionAuthMissing(e),
       });
       throw e;
     }
@@ -1191,9 +1198,6 @@ export default function App() {
         onSuccess={(loggedUser) => {
           setUser(loggedUser);
           setIsAuthModalOpen(false);
-        }}
-        onSuperAdminSuccess={() => {
-          handleAdminAuthSuccess(true);
         }}
         logoUrl={siteContent.general?.logoIconUrl}
         brandName={siteContent.general?.brandName || activeTenant.brandName}

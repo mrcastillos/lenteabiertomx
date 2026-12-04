@@ -219,8 +219,8 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
               {[
                 {
                   id: 'step-1',
-                  title: '1. Inicia sesión en tu Backend',
-                  desc: 'Entra a tu URL privada, abre el menú de acceso administrativo e ingresa tu correo/usuario y contraseña asignada.',
+                  title: '1. Inicia sesión en tu Backend con Google',
+                  desc: 'Entra a tu URL privada, abre el menú de acceso administrativo y presiona "Continuar con Google" con el correo Gmail asignado a tu estudio.',
                 },
                 {
                   id: 'step-2',

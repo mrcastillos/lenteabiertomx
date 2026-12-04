@@ -757,57 +757,55 @@ function buildNewsletterHtml(params: {
   const studioUrl = `${PLATFORM_BASE_URL}/${encodeURIComponent(params.studioSlug)}`;
   const safeLogoUrl = toEmailImageUrl(params.studioLogoUrl, 240);
 
-  // Pick visual hero cover: site hero/portrait -> newest/top-viewed gallery cover
-  const sortedByViews = [...params.allGalleries].sort(
-    (a, b) => Number(b.viewsCount || 0) - Number(a.viewsCount || 0)
-  );
-  const fallbackHeroGallery = sortedByViews.find((g) => toEmailImageUrl(g.coverPhotoUrl, 900));
-  const bannerImageUrl =
-    toEmailImageUrl(params.heroBannerUrl, 1000) ||
-    toEmailImageUrl(fallbackHeroGallery?.coverPhotoUrl, 1000);
-
+  const galleryById = new Map<string, GalleryRecord>();
   const gallerySlugById = new Map<string, string>();
   for (const g of params.allGalleries) {
+    galleryById.set(g.id, g);
     gallerySlugById.set(g.id, g.slug || g.id);
   }
 
-  // Resolve Favorites E-Cards: exact recent favorites in window -> all recentFavorites -> curated gallery showcase if favorites count exists / preview
+  // Exact activity in this digest window (strictly no unrelated collections)
   const windowFavorites = params.recentFavorites.filter(
     (item) => parseMs(item.timestamp) > params.windowStartMs
   );
-  let favoriteCards: PulseHighlightItem[] =
-    windowFavorites.length > 0 ? windowFavorites.slice(0, 6) : params.recentFavorites.slice(0, 6);
-  let favoritesAreShowcaseFallback = false;
+  const windowDownloads = params.recentDownloads.filter(
+    (item) => parseMs(item.timestamp) > params.windowStartMs
+  );
 
-  if (favoriteCards.length === 0 && (params.hasNewFavorites || params.isPreview || params.totalFavorites > 0)) {
-    const curated: PulseHighlightItem[] = [];
-    for (const g of sortedByViews) {
-      for (const p of g.previewPhotos) {
-        if (curated.length >= 4) break;
-        curated.push({
-          photoId: p.id,
-          photoTitle: p.title,
-          galleryId: g.id,
-          galleryTitle: g.title || 'Colección',
-          thumbnailUrl: p.thumbnailUrl,
-          timestamp: '',
-        });
-      }
-      if (curated.length >= 4) break;
-    }
-    if (curated.length > 0) {
-      favoriteCards = curated;
-      favoritesAreShowcaseFallback = true;
-    }
-  }
+  const activeFavoriteCards: PulseHighlightItem[] = (
+    params.isPreview
+      ? windowFavorites.length > 0
+        ? windowFavorites
+        : params.recentFavorites
+      : windowFavorites
+  ).slice(0, 6);
 
-  // Render 2-column Favorites E-Card rows
+  const downloadCards: PulseHighlightItem[] = (
+    params.isPreview
+      ? windowDownloads.length > 0
+        ? windowDownloads
+        : params.recentDownloads
+      : windowDownloads
+  ).slice(0, 4);
+
+  // Pick banner ONLY from studio hero branding or a gallery with actual activity in this window
+  const firstActiveGallery =
+    params.newGalleries[0] ||
+    params.updatedGalleries[0] ||
+    (activeFavoriteCards[0]?.galleryId ? galleryById.get(activeFavoriteCards[0].galleryId) : undefined) ||
+    (downloadCards[0]?.galleryId ? galleryById.get(downloadCards[0].galleryId) : undefined);
+
+  const bannerImageUrl =
+    toEmailImageUrl(params.heroBannerUrl, 1000) ||
+    toEmailImageUrl(firstActiveGallery?.coverPhotoUrl, 1000);
+
+  // Render 2-column Favorites E-Card rows strictly for favorited photos
   let favoritesSectionHtml = '';
-  if (favoriteCards.length > 0) {
+  if (activeFavoriteCards.length > 0) {
     const rows: string[] = [];
-    for (let i = 0; i < favoriteCards.length; i += 2) {
-      const first = favoriteCards[i];
-      const second = favoriteCards[i + 1];
+    for (let i = 0; i < activeFavoriteCards.length; i += 2) {
+      const first = activeFavoriteCards[i];
+      const second = activeFavoriteCards[i + 1];
       const firstSlug = gallerySlugById.get(first.galleryId) || first.galleryId;
       const firstHref = firstSlug
         ? `${studioUrl}?galeria=${encodeURIComponent(firstSlug)}`
@@ -815,7 +813,7 @@ function buildNewsletterHtml(params: {
       const firstCardHtml = renderFavoriteECard({
         item: first,
         galleryUrl: firstHref,
-        badgeText: favoritesAreShowcaseFallback ? '✦ PORTAFOLIO ACTIVO' : '♥ FAVORITA DEL CLIENTE',
+        badgeText: '♥ FAVORITA DEL CLIENTE',
       });
 
       let secondCardHtml = '<td width="50%" valign="top" style="padding:0 5px 12px 5px;"></td>';
@@ -827,7 +825,7 @@ function buildNewsletterHtml(params: {
         secondCardHtml = renderFavoriteECard({
           item: second,
           galleryUrl: secondHref,
-          badgeText: favoritesAreShowcaseFallback ? '✦ PORTAFOLIO ACTIVO' : '♥ FAVORITA DEL CLIENTE',
+          badgeText: '♥ FAVORITA DEL CLIENTE',
         });
       }
       rows.push(`<tr>${firstCardHtml}${secondCardHtml}</tr>`);
@@ -840,14 +838,10 @@ function buildNewsletterHtml(params: {
             <tr>
               <td>
                 <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#fb7185;font-weight:700;">
-                  ♥ ${favoritesAreShowcaseFallback ? 'Selección Visual de tu Portafolio' : 'Favoritas Recientes de tus Clientes'}
+                  ♥ Favoritas Recientes de tus Clientes
                 </div>
                 <div style="font-size:12px;color:#a1a1aa;margin-top:2px;">
-                  ${
-                    favoritesAreShowcaseFallback
-                      ? `Tus clientes acumulan ${params.totalFavorites} selecciones favoritas. Aquí tienes una muestra visual de tus colecciones:`
-                      : 'Las fotografías que acaban de conquistar a tus clientes:'
-                  }
+                  Únicamente las fotografías y colecciones con actividad nueva en este bloque:
                 </div>
               </td>
             </tr>
@@ -857,18 +851,23 @@ function buildNewsletterHtml(params: {
           </table>
         </td>
       </tr>`;
+  } else if (params.hasNewFavorites || params.isPreview) {
+    favoritesSectionHtml = `
+      <tr>
+        <td style="padding:0 0 18px 0;">
+          <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#fb7185;font-weight:700;margin-bottom:8px;">
+            ♥ Favoritas Recientes de tus Clientes
+          </div>
+          <div style="padding:14px 16px;background-color:#15171c;border:1px solid #262932;border-radius:12px;font-size:13px;color:#d4d4d8;line-height:1.5;">
+            ${
+              params.hasNewFavorites
+                ? `Tus clientes agregaron nuevas fotografías a sus favoritos (acumulado: <strong style="color:#ffffff;">${params.totalFavorites}</strong>). Las próximas selecciones mostrarán aquí su miniatura exacta.`
+                : `Vista previa limpia: cuando un cliente marque ♥ Favorita en alguna fotografía, aquí aparecerá únicamente su miniatura E-Card (nunca se incluirán colecciones sin actividad).`
+            }
+          </div>
+        </td>
+      </tr>`;
   }
-
-  // Downloads E-Cards Section
-  const windowDownloads = params.recentDownloads.filter(
-    (item) => parseMs(item.timestamp) > params.windowStartMs
-  );
-  const downloadCards =
-    windowDownloads.length > 0
-      ? windowDownloads.slice(0, 4)
-      : params.isPreview
-        ? params.recentDownloads.slice(0, 4)
-        : [];
 
   let downloadsSectionHtml = '';
   if (downloadCards.length > 0 || params.hasNewDownloads) {
@@ -923,18 +922,13 @@ function buildNewsletterHtml(params: {
       </tr>`;
   }
 
-  // Galleries Showcase E-Cards
+  // Galleries Showcase E-Cards: strictly collections created or updated in this digest window
   const showcaseGalleries: Array<{ gallery: GalleryRecord; label: string; color: string }> = [];
-  for (const g of params.newGalleries.slice(0, 3)) {
+  for (const g of params.newGalleries.slice(0, 4)) {
     showcaseGalleries.push({ gallery: g, label: '✨ NUEVA COLECCIÓN', color: '#34d399' });
   }
-  for (const g of params.updatedGalleries.slice(0, 3)) {
+  for (const g of params.updatedGalleries.slice(0, 4)) {
     showcaseGalleries.push({ gallery: g, label: '✦ GALERÍA ACTUALIZADA', color: '#fbbf24' });
-  }
-  if (showcaseGalleries.length === 0 && (params.isPreview || sortedByViews.length > 0)) {
-    for (const g of sortedByViews.slice(0, 2)) {
-      showcaseGalleries.push({ gallery: g, label: '★ COLECCIÓN DESTACADA', color: '#f59e0b' });
-    }
   }
 
   const galleriesSectionHtml =
@@ -942,7 +936,7 @@ function buildNewsletterHtml(params: {
       ? `<tr>
           <td style="padding:0 0 18px 0;">
             <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#34d399;font-weight:700;margin-bottom:8px;">
-              ✦ Vitrina de Colecciones y Portafolio
+              ✦ Colecciones con Actividad Reciente
             </div>
             ${showcaseGalleries
               .map((entry) =>

@@ -108,7 +108,6 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
     faviconUrl: '',
     logoIconUrl: '',
     portraitUrl: '',
-    ownerPassword: '',
     active: true,
     isDefault: false,
     validFrom: getTodayIsoCdmx(),
@@ -142,7 +141,6 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
       faviconUrl: '',
       logoIconUrl: '',
       portraitUrl: '',
-      ownerPassword: '',
       active: true,
       isDefault: false,
       validFrom: today,
@@ -173,7 +171,6 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
       faviconUrl: '',
       logoIconUrl: '',
       portraitUrl: '',
-      ownerPassword: '',
       active: true,
       isDefault: false,
       validFrom: today,
@@ -203,7 +200,6 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
       faviconUrl: '',
       logoIconUrl: '',
       portraitUrl: '',
-      ownerPassword: '',
       active: p.active !== false,
       isDefault: Boolean(p.isDefault),
       validFrom: p.validFrom || '',
@@ -320,7 +316,6 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
       };
 
       await savePhotographerWithResources(record, {
-        ownerPassword: form.ownerPassword.trim() || undefined,
         faviconUrl: optFavicon,
         logoIconUrl: optLogo,
         portraitUrl: optPortrait,
@@ -432,11 +427,11 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
       `Tu portafolio: ${publicUrl}`,
       `Correo autorizado (Google): ${p.email}`,
       ``,
-      `¿Cómo entrar a tu panel por primera vez?`,
+      `¿Cómo entrar a tu panel?`,
       `1. Entra a tu enlace (${publicUrl}) y toca el ícono de candado / Admin.`,
-      `2. Presiona el botón blanco "Continuar con Google (Acceso Seguro)" usando tu cuenta ${p.email}.`,
-      `3. No necesitas contraseña ni llenar el formulario de credenciales locales.`,
-      `4. Al entrar, sigue la ventana inicial para pegar tu Google Drive API Key.`,
+      `2. Presiona el botón blanco "Continuar con Google (Acceso Seguro)" usando tu Gmail ${p.email}.`,
+      `3. No requiere contraseña local: tu correo Gmail es tu llave única.`,
+      `4. Al entrar por primera vez, sigue la ventana inicial para pegar tu Google Drive API Key.`,
     ].join('\n');
     navigator.clipboard.writeText(inviteText);
     setCopiedInviteId(p.id);
@@ -472,7 +467,7 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
               Fotógrafos, Espacios Independientes & Vigencias
             </h3>
             <p className="text-xs text-zinc-400 font-light mt-1 max-w-2xl">
-              Cada fotógrafo opera con identidad aislada: ruta <code className="text-amber-300">/slug</code>, su propio WhatsApp, favicon, logotipo, foto de perfil, Instagram, vigencia, API Key de Google Drive y contraseña de acceso.
+              Cada fotógrafo opera con identidad aislada: ruta <code className="text-amber-300">/slug</code>, su propio WhatsApp, favicon, logotipo, foto de perfil, Instagram, vigencia, API Key de Google Drive y acceso seguro con Google.
             </p>
           </div>
 
@@ -850,7 +845,7 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
 
                 <div>
                   <label className="block text-[11px] uppercase font-mono text-zinc-400 mb-1">
-                    Correo Gmail de Acceso y Contacto *
+                    Correo Gmail del Titular (Acceso con Google) *
                   </label>
                   <input
                     type="email"
@@ -866,8 +861,8 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
                     className="w-full bg-[#181a1f] border border-zinc-700 focus:border-amber-500 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none"
                   />
                   <p className="text-[11px] text-emerald-300/90 mt-1.5 leading-relaxed">
-                    Llave principal en Firebase: el fotógrafo entra directo tocando{' '}
-                    <strong className="text-white">Continuar con Google</strong> con este correo (sin usar contraseña).
+                    Único acceso autorizado al panel: el fotógrafo entra tocando{' '}
+                    <strong className="text-white">Continuar con Google</strong> con este correo Gmail (sin contraseñas locales).
                   </p>
                 </div>
 
@@ -941,32 +936,6 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
                       className="w-full bg-[#181a1f] border border-zinc-700 focus:border-amber-500 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none"
                     />
                   </div>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] uppercase font-mono text-zinc-400 mb-1 flex items-center gap-1.5">
-                    <KeyRound className="w-3 h-3 text-amber-400" />
-                    <span>
-                      {editingId
-                        ? 'Nueva Contraseña Local de Respaldo (opcional)'
-                        : 'Contraseña Local de Respaldo (opcional — entra con Google)'}
-                    </span>
-                  </label>
-                  <input
-                    type="text"
-                    value={form.ownerPassword}
-                    onChange={(e) => setForm((prev) => ({ ...prev, ownerPassword: e.target.value }))}
-                    placeholder={
-                      editingId
-                        ? 'Dejar vacío para mantener actual'
-                        : 'Opcional: solo funciona tras vincular su sesión con Google en ese navegador'
-                    }
-                    className="w-full bg-[#181a1f] border border-zinc-700 focus:border-amber-500 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none"
-                  />
-                  <p className="text-[11px] text-zinc-500 mt-1 leading-relaxed">
-                    Para su primer inicio de sesión en cualquier dispositivo nuevo, el fotógrafo debe presionar{' '}
-                    <strong className="text-zinc-300">Continuar con Google</strong> con su correo registrado.
-                  </p>
                 </div>
               </div>
 

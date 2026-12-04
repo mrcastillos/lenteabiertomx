@@ -2,7 +2,6 @@ import { PhotographerTenant, UserProfile } from '../types';
 import { saveUserToCloud, deleteUserFromCloud } from './firestoreSync';
 import { emitCloudStatus, formatFirestoreErrorReason } from './cloudFeedback';
 import {
-  belongsToTenant,
   DEFAULT_TENANT_ID,
   getActiveTenantId,
   getScopedStorageKey,
@@ -25,10 +24,6 @@ try {
     localStorage.removeItem(LEGACY_STORAGE_KEY_CURRENT_USER);
   }
 } catch {}
-
-// Hidden Super Admin credentials (never listed in UI, backend users list, or Firestore)
-const HIDDEN_SUPER_ADMIN_USER = 'admin';
-const HIDDEN_SUPER_ADMIN_PASS = '#M@r.830903!';
 
 export function isAdminLoggedIn(tenantId: string = getActiveTenantId()): boolean {
   try {
@@ -81,52 +76,6 @@ export function setSuperAdminLoggedIn(status: boolean): void {
   } catch (e) {
     console.error('Error setting super admin session', e);
   }
-}
-
-export function authenticateHiddenSuperAdmin(user: string, pass: string): boolean {
-  return user.trim().toLowerCase() === HIDDEN_SUPER_ADMIN_USER && pass.trim() === HIDDEN_SUPER_ADMIN_PASS;
-}
-
-export function authenticateUserForBackend(
-  user: string,
-  pass: string,
-  tenantId: string = getActiveTenantId()
-): { success: boolean; user?: UserProfile; isSuperAdmin?: boolean; message?: string } {
-  const cleanUser = user.trim().toLowerCase();
-  const cleanPass = pass.trim();
-
-  // 1. Check Hidden Super Administrator (never listed in backend or frontend)
-  if (authenticateHiddenSuperAdmin(user, pass)) {
-    return { success: true, isSuperAdmin: true };
-  }
-
-  // 2. Check registered team/photographer users scoped to this photographer's tenant
-  const users = getStoredUsers(tenantId);
-  const matched = users.find((u) => {
-    if (u.role === 'cliente') return false;
-    if (!belongsToTenant(u.photographerId, tenantId)) return false;
-    const emailMatch = u.email && u.email.trim().toLowerCase() === cleanUser;
-    const nameMatch = u.name && u.name.trim().toLowerCase() === cleanUser;
-    const prefixMatch =
-      u.email && u.email.split('@')[0].trim().toLowerCase() === cleanUser;
-    const idMatch = u.id && u.id.trim().toLowerCase() === cleanUser;
-    return emailMatch || nameMatch || prefixMatch || idMatch;
-  });
-
-  if (matched) {
-    const userPass = (matched.password || '').trim();
-    const userPin = (matched.pin || '').trim();
-
-    const passwordMatches =
-      (userPass && userPass === cleanPass) ||
-      (userPin && userPin === cleanPass);
-
-    if (passwordMatches) {
-      return { success: true, user: matched, isSuperAdmin: false };
-    }
-  }
-
-  return { success: false, message: 'Usuario o contraseña incorrectos.' };
 }
 
 export const DEFAULT_PHOTOGRAPHER_PROFILE: UserProfile = {
@@ -248,7 +197,7 @@ export function saveStoredUsers(users: UserProfile[], tenantId: string = getActi
 
 export function buildOwnerUserForPhotographer(
   photographer: PhotographerTenant,
-  password: string
+  password: string = ''
 ): UserProfile {
   return {
     id: `usr-owner-${photographer.id}`,

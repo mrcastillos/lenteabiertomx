@@ -28,10 +28,7 @@ import {
   DEFAULT_SITE_CONTENT,
   createDefaultSiteContent,
 } from './storage';
-import {
-  DEFAULT_PHOTOGRAPHER_PROFILE,
-  buildOwnerUserForPhotographer,
-} from './userService';
+import { DEFAULT_PHOTOGRAPHER_PROFILE } from './userService';
 import {
   DEFAULT_TENANT_ID,
   DEFAULT_PRIMARY_PHOTOGRAPHER,
@@ -241,8 +238,7 @@ export async function getSiteConfigFromCloud(
 }
 
 export async function initializeTenantResourcesInCloud(
-  photographer: PhotographerTenant,
-  ownerPassword?: string
+  photographer: PhotographerTenant
 ): Promise<void> {
   if (!db) return;
   const configDocId = getSiteConfigDocId(photographer.id);
@@ -271,20 +267,11 @@ export async function initializeTenantResourcesInCloud(
       { merge: true }
     );
   }
-
-  if (ownerPassword && ownerPassword.trim()) {
-    const ownerUser = buildOwnerUserForPhotographer(
-      photographer,
-      ownerPassword.trim()
-    );
-    await saveUserToCloud(ownerUser, photographer.id);
-  }
 }
 
 export async function savePhotographerWithResources(
   photographer: PhotographerTenant,
   options?: {
-    ownerPassword?: string;
     faviconUrl?: string;
     logoIconUrl?: string;
     portraitUrl?: string;
@@ -360,17 +347,6 @@ export async function savePhotographerWithResources(
   });
 
   await setDoc(configRef, nextConfig, { merge: true });
-
-  if (options?.ownerPassword && options.ownerPassword.trim()) {
-    const ownerUser = buildOwnerUserForPhotographer(
-      photographer,
-      options.ownerPassword.trim()
-    );
-    if (options.portraitUrl) {
-      ownerUser.avatarUrl = options.portraitUrl;
-    }
-    await saveUserToCloud(ownerUser, photographer.id);
-  }
 }
 
 // ----------------------------------------------------------------------

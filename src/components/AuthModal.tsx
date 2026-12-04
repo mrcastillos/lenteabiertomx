@@ -1,13 +1,12 @@
 import React, { useState } from 'react';
 import { X, Camera } from 'lucide-react';
 import { UserProfile } from '../types';
-import { loginUser, registerUser, authenticateHiddenSuperAdmin, setAdminLoggedIn, setSuperAdminLoggedIn } from '../services/userService';
+import { loginUser, registerUser } from '../services/userService';
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (user: UserProfile) => void;
-  onSuperAdminSuccess?: () => void;
   logoUrl?: string;
   brandName?: string;
 }
@@ -16,7 +15,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
   onClose,
   onSuccess,
-  onSuperAdminSuccess,
   logoUrl,
   brandName,
 }) => {
@@ -24,7 +22,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const [role, setRole] = useState<'fotografo' | 'cliente'>('cliente');
   const [phone, setPhone] = useState('');
   const [instagram, setInstagram] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -42,16 +39,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         if (!email) {
           setError('Por favor introduce tu correo electrónico o usuario.');
           setIsLoading(false);
-          return;
-        }
-        // Check silent hidden Super Admin access
-        if (authenticateHiddenSuperAdmin(email, password)) {
-          setAdminLoggedIn(true);
-          setSuperAdminLoggedIn(true);
-          setEmail('');
-          setPassword('');
-          if (onSuperAdminSuccess) onSuperAdminSuccess();
-          onClose();
           return;
         }
         const user = loginUser(email, password);
@@ -78,12 +65,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         const newUser = registerUser({
           name: name.trim(),
           email: email.trim().toLowerCase(),
-          role,
+          role: 'cliente',
           phone: phone.trim(),
           whatsapp: phone.trim(),
           instagram,
           bio: '',
-          detailedBio: `${name.trim()} - ${role === 'fotografo' ? 'Fotógrafo profesional' : 'Cliente'} en ${brandName || 'StudioPhoto'}.`,
+          detailedBio: `${name.trim()} - Cliente en ${brandName || 'StudioPhoto'}.`,
         });
         onSuccess(newUser);
         onClose();
@@ -115,12 +102,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             )}
           </div>
           <h3 className="font-editorial text-2xl sm:text-3xl text-white font-medium">
-            {mode === 'login' ? `Acceso a ${brandName || 'StudioPhoto'}` : 'Crear Cuenta Profesional'}
+            {mode === 'login' ? `Acceso para Clientes` : 'Registro de Cliente'}
           </h3>
           <p className="text-xs text-zinc-400 font-light mt-1">
             {mode === 'login'
-              ? 'Ingresa con tu cuenta de fotógrafo o cliente'
-              : 'Regístrate para gestionar galerías o descargar tus colecciones'}
+              ? `Ingresa a tu cuenta de cliente en ${brandName || 'StudioPhoto'}`
+              : 'Regístrate para guardar tus favoritas y descargar tus colecciones'}
           </p>
         </div>
 
@@ -158,51 +145,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
           {mode === 'register' && (
-            <>
-              <div>
-                <label className="block text-[10px] uppercase tracking-wider text-zinc-400 mb-1">
-                  Nombre Completo *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Ej. Sofía Valdés"
-                  className="w-full bg-[#181a1f] border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500/60"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] uppercase tracking-wider text-zinc-400 mb-1">
-                  Tipo de Cuenta
-                </label>
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setRole('cliente')}
-                    className={`py-2 px-3 rounded-lg border text-center transition-all ${
-                      role === 'cliente'
-                        ? 'bg-amber-500/20 border-amber-500/60 text-amber-300'
-                        : 'bg-black/30 border-white/5 text-zinc-400'
-                    }`}
-                  >
-                    Cliente / Novios
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRole('fotografo')}
-                    className={`py-2 px-3 rounded-lg border text-center transition-all ${
-                      role === 'fotografo'
-                        ? 'bg-amber-500/20 border-amber-500/60 text-amber-300'
-                        : 'bg-black/30 border-white/5 text-zinc-400'
-                    }`}
-                  >
-                    Fotógrafo / Creador
-                  </button>
-                </div>
-              </div>
-            </>
+            <div>
+              <label className="block text-[10px] uppercase tracking-wider text-zinc-400 mb-1">
+                Nombre Completo *
+              </label>
+              <input
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Ej. Sofía Valdés"
+                className="w-full bg-[#181a1f] border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500/60"
+              />
+            </div>
           )}
 
           <div>
