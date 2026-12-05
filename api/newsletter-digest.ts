@@ -1007,7 +1007,39 @@ function buildNewsletterHtml(params: {
       ? `<tr><td style="padding:0 0 10px 0;">${alertsMarkup.join('')}</td></tr>`
       : '';
 
-  const preheaderText = `${params.brandName} · ${params.totalFavorites} favoritos, ${params.totalDownloads} descargas y ${params.totalViews} vistas en tu portafolio.`;
+  const favBlockDisplay = params.isPreview
+    ? String(params.totalFavorites)
+    : windowFavorites.length > 0
+    ? `+${windowFavorites.length}`
+    : params.hasNewFavorites
+    ? 'Nuevo'
+    : '0';
+  const dlBlockDisplay = params.isPreview
+    ? String(params.totalDownloads)
+    : windowDownloads.length > 0
+    ? `+${windowDownloads.length}${windowDownloads.length >= 6 ? '+' : ''}`
+    : params.hasNewDownloads
+    ? 'Nuevo'
+    : '0';
+  const inqBlockDisplay = params.isPreview
+    ? String(params.totalInquiries)
+    : params.hasNewInquiries
+    ? 'Nuevo'
+    : '0';
+
+  const favIsActive = params.isPreview
+    ? params.totalFavorites > 0
+    : windowFavorites.length > 0 || params.hasNewFavorites;
+  const dlIsActive = params.isPreview
+    ? params.totalDownloads > 0
+    : windowDownloads.length > 0 || params.hasNewDownloads;
+  const inqIsActive = params.isPreview
+    ? params.totalInquiries > 0
+    : params.hasNewInquiries;
+
+  const preheaderText = params.isPreview
+    ? `${params.brandName} · Vista previa: ${params.totalFavorites} favoritas históricas, ${params.totalDownloads} descargas y ${params.totalViews} vistas.`
+    : `${params.brandName} · En este bloque: ${windowDownloads.length} descargas y ${windowFavorites.length} favoritas (acumulado: ${params.totalDownloads} descargas, ${params.totalFavorites} favoritas).`;
 
   return `<!DOCTYPE html>
 <html lang="es">
@@ -1086,24 +1118,34 @@ function buildNewsletterHtml(params: {
                 <tr>
                   <td width="25%" valign="top" style="padding-right:5px;">
                     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#15171c;border:1px solid ${
-                      params.hasNewFavorites ? '#6e2334' : '#262932'
+                      favIsActive ? '#6e2334' : '#262932'
                     };border-radius:10px;">
                       <tr>
-                        <td style="padding:10px 8px;text-align:center;">
-                          <div style="font-size:18px;font-weight:800;color:#fb7185;line-height:1.1;">${params.totalFavorites}</div>
-                          <div style="font-size:10px;letter-spacing:0.08em;text-transform:uppercase;color:#a1a1aa;margin-top:4px;">Favoritas</div>
+                        <td style="padding:10px 6px;text-align:center;">
+                          <div style="font-size:18px;font-weight:800;color:${
+                            favIsActive ? '#fb7185' : '#71717a'
+                          };line-height:1.1;">${favBlockDisplay}</div>
+                          <div style="font-size:9px;letter-spacing:0.08em;text-transform:uppercase;color:#a1a1aa;margin-top:4px;">${
+                            params.isPreview ? 'Favoritas' : 'Favs bloque'
+                          }</div>
+                          <div style="font-size:9px;color:#71717a;margin-top:2px;">Total: ${params.totalFavorites}</div>
                         </td>
                       </tr>
                     </table>
                   </td>
                   <td width="25%" valign="top" style="padding:0 3px;">
                     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#15171c;border:1px solid ${
-                      params.hasNewDownloads ? '#1b4d69' : '#262932'
+                      dlIsActive ? '#1b4d69' : '#262932'
                     };border-radius:10px;">
                       <tr>
-                        <td style="padding:10px 8px;text-align:center;">
-                          <div style="font-size:18px;font-weight:800;color:#38bdf8;line-height:1.1;">${params.totalDownloads}</div>
-                          <div style="font-size:10px;letter-spacing:0.08em;text-transform:uppercase;color:#a1a1aa;margin-top:4px;">Descargas</div>
+                        <td style="padding:10px 6px;text-align:center;">
+                          <div style="font-size:18px;font-weight:800;color:${
+                            dlIsActive ? '#38bdf8' : '#71717a'
+                          };line-height:1.1;">${dlBlockDisplay}</div>
+                          <div style="font-size:9px;letter-spacing:0.08em;text-transform:uppercase;color:#a1a1aa;margin-top:4px;">${
+                            params.isPreview ? 'Descargas' : 'Desc. bloque'
+                          }</div>
+                          <div style="font-size:9px;color:#71717a;margin-top:2px;">Total: ${params.totalDownloads}</div>
                         </td>
                       </tr>
                     </table>
@@ -1111,21 +1153,27 @@ function buildNewsletterHtml(params: {
                   <td width="25%" valign="top" style="padding:0 3px;">
                     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#15171c;border:1px solid #262932;border-radius:10px;">
                       <tr>
-                        <td style="padding:10px 8px;text-align:center;">
+                        <td style="padding:10px 6px;text-align:center;">
                           <div style="font-size:18px;font-weight:800;color:#34d399;line-height:1.1;">${params.totalViews}</div>
-                          <div style="font-size:10px;letter-spacing:0.08em;text-transform:uppercase;color:#a1a1aa;margin-top:4px;">Vistas</div>
+                          <div style="font-size:9px;letter-spacing:0.08em;text-transform:uppercase;color:#a1a1aa;margin-top:4px;">Vistas</div>
+                          <div style="font-size:9px;color:#71717a;margin-top:2px;">Acumulado</div>
                         </td>
                       </tr>
                     </table>
                   </td>
                   <td width="25%" valign="top" style="padding-left:5px;">
                     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#15171c;border:1px solid ${
-                      params.hasNewInquiries ? '#5e4315' : '#262932'
+                      inqIsActive ? '#5e4315' : '#262932'
                     };border-radius:10px;">
                       <tr>
-                        <td style="padding:10px 8px;text-align:center;">
-                          <div style="font-size:18px;font-weight:800;color:#fbbf24;line-height:1.1;">${params.totalInquiries}</div>
-                          <div style="font-size:10px;letter-spacing:0.08em;text-transform:uppercase;color:#a1a1aa;margin-top:4px;">Contactos</div>
+                        <td style="padding:10px 6px;text-align:center;">
+                          <div style="font-size:18px;font-weight:800;color:${
+                            inqIsActive ? '#fbbf24' : '#71717a'
+                          };line-height:1.1;">${inqBlockDisplay}</div>
+                          <div style="font-size:9px;letter-spacing:0.08em;text-transform:uppercase;color:#a1a1aa;margin-top:4px;">${
+                            params.isPreview ? 'Contactos' : 'Cont. bloque'
+                          }</div>
+                          <div style="font-size:9px;color:#71717a;margin-top:2px;">Total: ${params.totalInquiries}</div>
                         </td>
                       </tr>
                     </table>
