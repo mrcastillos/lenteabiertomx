@@ -44,6 +44,8 @@ export interface WatermarkConfig {
   color?: string;
 }
 
+export type PrivateGalleryVisibility = 'slide' | 'blurred' | 'hidden';
+
 export interface Gallery {
   id: string;
   photographerId?: string;
@@ -60,7 +62,8 @@ export interface Gallery {
   downloadPin?: string; // PIN para descargar fotos limpias o ZIP
   watermark: WatermarkConfig;
   photos: Photo[];
-  isPrivate: boolean; // Si es privada, solo se abre mediante el Portal de Clientes con su PIN de apertura
+  isPrivate: boolean; // Si es privada, requiere PIN de apertura para acceder
+  privateVisibility?: PrivateGalleryVisibility; // Cómo se muestra en Colecciones si es privada: 'slide' (5 fotos), 'blurred' (difuminada) o 'hidden' (oculta)
   driveFolderId?: string;
   createdAt: string;
   viewsCount?: number;

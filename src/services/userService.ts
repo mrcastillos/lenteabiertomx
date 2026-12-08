@@ -1,4 +1,4 @@
-import { PhotographerTenant, UserProfile } from '../types';
+import { UserProfile } from '../types';
 import { saveUserToCloud, deleteUserFromCloud } from './firestoreSync';
 import { emitCloudStatus, formatFirestoreErrorReason } from './cloudFeedback';
 import {
@@ -193,29 +193,6 @@ export function saveStoredUsers(users: UserProfile[], tenantId: string = getActi
   } catch (e) {
     console.error('Error saving users to storage', e);
   }
-}
-
-export function buildOwnerUserForPhotographer(
-  photographer: PhotographerTenant,
-  password: string = ''
-): UserProfile {
-  return {
-    id: `usr-owner-${photographer.id}`,
-    photographerId: photographer.id,
-    name: photographer.name,
-    email: photographer.email,
-    role: 'fotografo',
-    password: password.trim(),
-    avatarUrl: '',
-    phone: photographer.phone || '',
-    whatsapp: photographer.whatsapp || '',
-    instagram: photographer.instagramHandle || '',
-    location: photographer.location || 'México',
-    bio: `Fotógrafo titular en ${photographer.brandName}`,
-    detailedBio: '',
-    assignedGalleries: [],
-    createdAt: photographer.createdAt || new Date().toISOString(),
-  };
 }
 
 export function addUser(data: {

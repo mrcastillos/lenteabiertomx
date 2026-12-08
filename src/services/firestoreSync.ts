@@ -237,38 +237,6 @@ export async function getSiteConfigFromCloud(
   }
 }
 
-export async function initializeTenantResourcesInCloud(
-  photographer: PhotographerTenant
-): Promise<void> {
-  if (!db) return;
-  const configDocId = getSiteConfigDocId(photographer.id);
-  const configRef = doc(db, 'siteConfig', configDocId);
-
-  const existingConfig = await getDoc(configRef).catch(() => null);
-  if (!existingConfig?.exists()) {
-    const starterContent = createDefaultSiteContent({
-      brandName: photographer.brandName,
-      photographerName: photographer.name,
-      email: photographer.email,
-      phone: photographer.phone,
-      whatsapp: photographer.whatsapp,
-      instagramHandle: photographer.instagramHandle,
-      locationTitle: photographer.location,
-    });
-    await setDoc(
-      configRef,
-      sanitizePayload({
-        ...starterContent,
-        id: configDocId,
-        photographerId: photographer.id,
-        galleriesInitialized: true,
-        updatedAt: new Date().toISOString(),
-      }),
-      { merge: true }
-    );
-  }
-}
-
 export async function savePhotographerWithResources(
   photographer: PhotographerTenant,
   options?: {

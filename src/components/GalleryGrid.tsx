@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Lock, Search, MapPin, ArrowRight, ShieldCheck, Eye, Heart, Clock } from 'lucide-react';
-import { Gallery, SiteContentConfig, FavoriteLog } from '../types';
+import { Gallery, SiteContentConfig, FavoriteLog, PrivateGalleryVisibility } from '../types';
 import { ThemedCameraIcon } from './ThemedCameraIcon';
 import {
   getStoredCategories,
@@ -18,6 +18,94 @@ interface GalleryGridProps {
   favoriteLogs?: FavoriteLog[];
 }
 
+function getEffectivePrivateVisibility(gallery: Gallery): PrivateGalleryVisibility {
+  if (!gallery.isPrivate) return 'slide';
+  return gallery.privateVisibility || 'slide';
+}
+
+function pickRandomSlideUrls(gallery: Gallery, maxCount: number = 5): string[] {
+  const candidates = gallery.photos
+    .filter((p) => p.mediaType !== 'video')
+    .map((p) => (p.thumbnailUrl || p.url || '').trim())
+    .filter(Boolean);
+
+  const unique = Array.from(new Set(candidates));
+  if (unique.length === 0) {
+    return gallery.coverPhotoUrl ? [gallery.coverPhotoUrl] : [];
+  }
+
+  // Fisher-Yates shuffle on mount so each collection displays up to 5 random photos
+  const pool = [...unique];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, maxCount);
+}
+
+const PrivateSlideCover: React.FC<{ gallery: Gallery }> = ({ gallery }) => {
+  const slides = useMemo(
+    () => pickRandomSlideUrls(gallery, 5),
+    // Re-pick only if gallery id or photo count changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [gallery.id, gallery.photos.length, gallery.coverPhotoUrl]
+  );
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => {
+    setActiveIndex(0);
+    if (slides.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setActiveIndex((prev) => (prev + 1) % slides.length);
+    }, 3200);
+    return () => window.clearInterval(timer);
+  }, [slides.length, gallery.id]);
+
+  const activeUrl = slides[activeIndex] || gallery.coverPhotoUrl;
+
+  return (
+    <>
+      <img
+        src={activeUrl}
+        alt=""
+        aria-hidden="true"
+        loading="lazy"
+        className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-30 pointer-events-none select-none transition-all duration-700"
+        draggable={false}
+      />
+      {slides.map((src, idx) => (
+        <img
+          key={`${gallery.id}-slide-${idx}`}
+          src={src}
+          alt={idx === activeIndex ? gallery.title : ''}
+          loading={idx === 0 ? 'eager' : 'lazy'}
+          className={`absolute inset-0 z-[1] w-full h-full object-contain transition-all duration-700 ease-out group-hover:scale-[1.03] ${
+            idx === activeIndex ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          }`}
+          draggable={false}
+        />
+      ))}
+
+      {/* Slide indicator dots */}
+      {slides.length > 1 && (
+        <div
+          className="absolute bottom-3 left-3 z-10 flex items-center gap-1 px-2 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/10"
+          aria-hidden="true"
+        >
+          {slides.map((_, idx) => (
+            <span
+              key={idx}
+              className={`h-1.5 rounded-full transition-all duration-300 ${
+                idx === activeIndex ? 'w-4 bg-amber-400' : 'w-1.5 bg-white/35'
+              }`}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  );
+};
+
 export const GalleryGrid: React.FC<GalleryGridProps> = ({
   galleries,
   onSelectGallery,
@@ -31,17 +119,19 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const dynamicCategories = ['Todas', ...getStoredCategories()];
 
-  // Only show public galleries on the main public portfolio, private ones are accessed exclusively in Client Portal!
+  // Show public galleries + private galleries configured as 'slide' or 'blurred'; omit 'hidden'
   const filtered = galleries.filter((g) => {
-    if (g.isPrivate) {
+    if (g.isPrivate && getEffectivePrivateVisibility(g) === 'hidden') {
       return false;
     }
-    const matchesCategory = selectedCategory === 'Todas' || g.category.toLowerCase() === selectedCategory.toLowerCase();
+    const matchesCategory =
+      selectedCategory === 'Todas' || g.category.toLowerCase() === selectedCategory.toLowerCase();
     const q = searchQuery.toLowerCase().trim();
+    const isBlurredPrivate = g.isPrivate && getEffectivePrivateVisibility(g) === 'blurred';
     const matchesSearch =
       !q ||
       g.title.toLowerCase().includes(q) ||
-      (g.clientName && g.clientName.toLowerCase().includes(q)) ||
+      (!isBlurredPrivate && g.clientName && g.clientName.toLowerCase().includes(q)) ||
       (g.location && g.location.toLowerCase().includes(q)) ||
       (g.category && g.category.toLowerCase().includes(q));
     return matchesCategory && matchesSearch;
@@ -79,7 +169,6 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 mb-8 sm:mb-10 pb-6 border-b border-white/5">
-        {/* Category Pills - Smooth horizontal scrolling on mobile, centered wrap on desktop */}
         <div className="flex items-center gap-2 overflow-x-auto pb-2 md:pb-0 scrollbar-none sm:flex-wrap sm:justify-center -mx-4 px-4 sm:mx-0 sm:px-0">
           {dynamicCategories.map((cat) => (
             <button
@@ -136,6 +225,10 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
           {filtered.map((gallery) => {
             const viewsCount = gallery.viewsCount || 0;
             const favCount = getGalleryFavoriteCount(gallery, favoriteLogs, favorites);
+            const isPrivate = Boolean(gallery.isPrivate);
+            const privateMode = getEffectivePrivateVisibility(gallery);
+            const isBlurredPrivate = isPrivate && privateMode === 'blurred';
+            const isSlidePrivate = isPrivate && privateMode === 'slide';
 
             return (
               <article
@@ -143,30 +236,66 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
                 onClick={() => onSelectGallery(gallery)}
                 className="group cursor-pointer flex flex-col bg-[#121316] rounded-2xl overflow-hidden border border-white/5 hover:border-amber-500/30 transition-all duration-500 hover:-translate-y-1 shadow-xl hover:shadow-2xl hover:shadow-black/60"
               >
-                {/* Cover Thumbnail / Principal Icon of the Folder */}
+                {/* Cover Thumbnail / Private 5-Photo Slide / Blurred Lock */}
                 <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#0c0d0e]">
-                  <img
-                    src={gallery.coverPhotoUrl}
-                    alt=""
-                    aria-hidden="true"
-                    loading="lazy"
-                    className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-30 pointer-events-none select-none"
-                    draggable={false}
-                  />
-                  <img
-                    src={gallery.coverPhotoUrl}
-                    alt={gallery.title}
-                    loading="lazy"
-                    className="relative z-[1] w-full h-full object-contain transition-transform duration-700 ease-out group-hover:scale-[1.03]"
-                    draggable={false}
-                  />
+                  {isSlidePrivate ? (
+                    <PrivateSlideCover gallery={gallery} />
+                  ) : isBlurredPrivate ? (
+                    <>
+                      <img
+                        src={gallery.coverPhotoUrl}
+                        alt=""
+                        aria-hidden="true"
+                        loading="lazy"
+                        className="absolute inset-0 w-full h-full object-cover scale-125 blur-2xl opacity-45 brightness-50 pointer-events-none select-none transition-transform duration-700 group-hover:scale-[1.3]"
+                        draggable={false}
+                      />
+                      <div className="relative z-[3] w-full h-full flex flex-col items-center justify-center p-4 text-center">
+                        <div className="w-12 h-12 rounded-2xl bg-black/75 border border-amber-500/40 text-amber-400 flex items-center justify-center shadow-xl backdrop-blur-md mb-2 group-hover:scale-110 transition-transform">
+                          <Lock className="w-5 h-5" />
+                        </div>
+                        <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-amber-300 bg-black/70 px-3 py-1 rounded-full border border-amber-500/25 backdrop-blur-md">
+                          Contenido Privado · PIN
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <img
+                        src={gallery.coverPhotoUrl}
+                        alt=""
+                        aria-hidden="true"
+                        loading="lazy"
+                        className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-30 pointer-events-none select-none"
+                        draggable={false}
+                      />
+                      <img
+                        src={gallery.coverPhotoUrl}
+                        alt={gallery.title}
+                        loading="lazy"
+                        className="relative z-[1] w-full h-full object-contain transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+                        draggable={false}
+                      />
+                    </>
+                  )}
                   <div className="absolute inset-0 z-[2] bg-gradient-to-t from-[#121316] via-transparent to-black/30 pointer-events-none" />
 
                   {/* Top Badges */}
                   <div className="absolute top-3 left-3 right-3 flex items-start justify-between gap-2 z-10">
-                    <span className="text-[10px] font-mono uppercase tracking-[0.2em] px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md text-amber-300 border border-white/10 shrink-0">
-                      {gallery.category}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-mono uppercase tracking-[0.2em] px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md text-amber-300 border border-white/10 shrink-0">
+                        {gallery.category}
+                      </span>
+                      {isPrivate && (
+                        <span
+                          className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-500/90 text-black font-semibold shadow-md shrink-0"
+                          title="Colección privada: requiere clave PIN para acceder"
+                        >
+                          <Lock className="w-3 h-3" />
+                          <span>Privada</span>
+                        </span>
+                      )}
+                    </div>
 
                     <div className="flex items-center flex-wrap justify-end gap-1.5">
                       <span
@@ -217,53 +346,63 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
                   </div>
                 </div>
 
-              {/* Gallery Info Body */}
-              <div className="p-6 flex-1 flex flex-col justify-between">
-                <div>
-                  <h3 className="font-editorial text-2xl text-white font-normal group-hover:text-amber-300 transition-colors leading-snug mb-2">
-                    {gallery.title}
-                  </h3>
-                  <p className="text-xs text-zinc-400 font-light line-clamp-2 leading-relaxed mb-4">
-                    {gallery.description}
-                  </p>
-                </div>
-
-                <div className="pt-4 border-t border-white/5 flex items-center justify-between gap-2 text-[11px] text-zinc-500">
-                  <div className="space-y-0.5 min-w-0">
-                    {gallery.clientName && (
-                      <span className="block text-zinc-300 font-medium truncate">{gallery.clientName}</span>
-                    )}
-                    {gallery.location && (
-                      <span className="flex items-center gap-1 text-zinc-400 truncate">
-                        <MapPin className="w-3 h-3 text-amber-400/80 shrink-0" />
-                        <span className="truncate">{gallery.location}</span>
-                      </span>
-                    )}
-                    {(() => {
-                      const exp = getGalleryExpirationStatus(gallery);
-                      if (!exp.hasExpiration) return null;
-                      return (
-                        <span
-                          className={`flex items-center gap-1 text-[10px] font-mono ${
-                            exp.isExpired ? 'text-rose-400' : 'text-zinc-400'
-                          }`}
-                        >
-                          <Clock className="w-3 h-3 shrink-0" />
-                          <span>
-                            {exp.isExpired
-                              ? `Expirada (${exp.formattedDate})`
-                              : `Vigente hasta ${exp.formattedDate}`}
-                          </span>
-                        </span>
-                      );
-                    })()}
+                {/* Gallery Info Body */}
+                <div className="p-6 flex-1 flex flex-col justify-between">
+                  <div>
+                    <h3 className="font-editorial text-2xl text-white font-normal group-hover:text-amber-300 transition-colors leading-snug mb-2">
+                      {gallery.title}
+                    </h3>
+                    <p className="text-xs text-zinc-400 font-light line-clamp-2 leading-relaxed mb-4">
+                      {gallery.description}
+                    </p>
                   </div>
 
-                  <span className="text-amber-400 group-hover:translate-x-1 transition-transform inline-flex items-center gap-1 uppercase tracking-widest text-[10px] font-semibold shrink-0">
-                    Abrir <ArrowRight className="w-3 h-3" />
-                  </span>
+                  <div className="pt-4 border-t border-white/5 flex items-center justify-between gap-2 text-[11px] text-zinc-500">
+                    <div className="space-y-0.5 min-w-0">
+                      {!isBlurredPrivate && gallery.clientName && (
+                        <span className="block text-zinc-300 font-medium truncate">{gallery.clientName}</span>
+                      )}
+                      {gallery.location && (
+                        <span className="flex items-center gap-1 text-zinc-400 truncate">
+                          <MapPin className="w-3 h-3 text-amber-400/80 shrink-0" />
+                          <span className="truncate">{gallery.location}</span>
+                        </span>
+                      )}
+                      {(() => {
+                        const exp = getGalleryExpirationStatus(gallery);
+                        if (!exp.hasExpiration) return null;
+                        return (
+                          <span
+                            className={`flex items-center gap-1 text-[10px] font-mono ${
+                              exp.isExpired ? 'text-rose-400' : 'text-zinc-400'
+                            }`}
+                          >
+                            <Clock className="w-3 h-3 shrink-0" />
+                            <span>
+                              {exp.isExpired
+                                ? `Expirada (${exp.formattedDate})`
+                                : `Vigente hasta ${exp.formattedDate}`}
+                            </span>
+                          </span>
+                        );
+                      })()}
+                    </div>
+
+                    <span className="text-amber-400 group-hover:translate-x-1 transition-transform inline-flex items-center gap-1 uppercase tracking-widest text-[10px] font-semibold shrink-0">
+                      {isPrivate ? (
+                        <>
+                          <Lock className="w-3 h-3" />
+                          <span>Ingresar PIN</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Abrir</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </>
+                      )}
+                    </span>
+                  </div>
                 </div>
-              </div>
               </article>
             );
           })}

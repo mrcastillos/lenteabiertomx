@@ -66,6 +66,7 @@ import {
   DownloadLog,
   FavoriteLog,
   PhotographerTenant,
+  PrivateGalleryVisibility,
 } from '../types';
 import { WatermarkCanvas } from './WatermarkCanvas';
 import {
@@ -359,6 +360,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     accessPin: string;
     downloadPin: string;
     isPrivate: boolean;
+    privateVisibility: PrivateGalleryVisibility;
     driveFolderId: string;
     expiresAt: string;
     watermarkEnabled: boolean;
@@ -381,6 +383,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     accessPin: '',
     downloadPin: '2026',
     isPrivate: false,
+    privateVisibility: 'slide',
     driveFolderId: '',
     expiresAt: '',
     watermarkEnabled: true,
@@ -611,6 +614,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       accessPin: g.accessPin || '',
       downloadPin: g.downloadPin || '',
       isPrivate: g.isPrivate ?? false,
+      privateVisibility: g.privateVisibility || 'slide',
       driveFolderId: inferDriveFolderId(g),
       expiresAt: g.expiresAt || '',
       watermarkEnabled: g.watermark.enabled,
@@ -686,7 +690,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const handleUpdateGalleryQuickPortal = (
     galleryId: string,
-    field: 'accessPin' | 'downloadPin' | 'isPrivate' | 'clientName' | 'clientEmail',
+    field: 'accessPin' | 'downloadPin' | 'isPrivate' | 'privateVisibility' | 'clientName' | 'clientEmail',
     value: any
   ) => {
     const updated = galleries.map((g) => (g.id === galleryId ? { ...g, [field]: value } : g));
@@ -1118,6 +1122,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               accessPin: galleryForm.accessPin,
               downloadPin: galleryForm.downloadPin,
               isPrivate: galleryForm.isPrivate,
+              privateVisibility: galleryForm.isPrivate ? galleryForm.privateVisibility : 'slide',
               driveFolderId: cleanDriveFolder,
               expiresAt: cleanExpiresAt,
               watermark: watermarkConfig,
@@ -1147,6 +1152,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           watermark: watermarkConfig,
           photos: galleryForm.photos,
           isPrivate: galleryForm.isPrivate,
+          privateVisibility: galleryForm.isPrivate ? galleryForm.privateVisibility : 'slide',
           createdAt: new Date().toISOString(),
         };
         await onSaveGalleries([newGal, ...galleries]);
@@ -1368,6 +1374,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               accessPin: '',
               downloadPin: '2026',
               isPrivate: false,
+              privateVisibility: 'slide',
               driveFolderId: '',
               expiresAt: '',
               watermarkEnabled: true,
@@ -1591,8 +1598,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             {gallery.category}
                           </span>
                           {gallery.isPrivate ? (
-                            <span className="text-[9px] font-mono uppercase px-2 py-0.5 rounded-full bg-red-500/20 border border-red-500/30 text-red-300">
-                              Privada (Solo Portal)
+                            <span className="text-[9px] font-mono uppercase px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/35 text-amber-300">
+                              {gallery.privateVisibility === 'hidden'
+                                ? 'Privada · Oculta'
+                                : gallery.privateVisibility === 'blurred'
+                                ? 'Privada · Difuminada'
+                                : 'Privada · Slide 5 fotos'}
                             </span>
                           ) : (
                             <span className="text-[9px] font-mono uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-300">
@@ -1826,17 +1837,37 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateGalleryQuickPortal(g.id, 'isPrivate', !g.isPrivate)}
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-mono uppercase tracking-wider transition-all ${
-                            g.isPrivate
-                              ? 'bg-red-500/20 text-red-300 border border-red-500/30'
-                              : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                          }`}
-                        >
-                          {g.isPrivate ? 'Privada (Solo Portal)' : 'Pública (Portafolio)'}
-                        </button>
+                        <div className="flex flex-col items-start gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateGalleryQuickPortal(g.id, 'isPrivate', !g.isPrivate)}
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-mono uppercase tracking-wider transition-all ${
+                              g.isPrivate
+                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                            }`}
+                          >
+                            {g.isPrivate ? 'Privada (Con PIN)' : 'Pública (Portafolio)'}
+                          </button>
+                          {g.isPrivate && (
+                            <select
+                              value={g.privateVisibility || 'slide'}
+                              onChange={(e) =>
+                                handleUpdateGalleryQuickPortal(
+                                  g.id,
+                                  'privateVisibility',
+                                  e.target.value as PrivateGalleryVisibility
+                                )
+                              }
+                              className="bg-[#181a1f] border border-zinc-700 rounded-lg px-2 py-1 text-[10px] font-mono text-zinc-200 focus:outline-none focus:border-amber-500"
+                              title="Cómo mostrar esta galería privada en Colecciones"
+                            >
+                              <option value="slide">Slide 5 fotos</option>
+                              <option value="blurred">Portada difuminada</option>
+                              <option value="hidden">Oculta (Solo Portal)</option>
+                            </select>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-3.5 px-4 text-right">
@@ -2005,8 +2036,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <span className="text-[10px] text-amber-400 font-mono uppercase tracking-wider block">
                     Credenciales Google Drive de este Estudio ({activeTenant?.brandName || 'Principal'})
                   </span>
-                  <p className="text-[11px] text-zinc-400 mt-0.5">
-                    Usa tu propia <strong>Google Drive API Key</strong> (para carpetas compartidas con enlace) o tu URL de Google Apps Script.
+                  <p className="text-[11px] text-zinc-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span>
+                      Usa tu propia <strong>Google Drive API Key</strong> (para carpetas compartidas con enlace) o tu URL de Google Apps Script.
+                    </span>
+                    <a
+                      href="https://console.cloud.google.com/apis/credentials"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-amber-300 hover:underline inline-flex items-center gap-1 font-mono"
+                    >
+                      <span>Crear en Google Cloud Credenciales</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
                   </p>
                 </div>
                 {activeTenant && (
@@ -2615,22 +2657,82 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between p-4 rounded-xl bg-black/40 border border-white/5">
-              <div>
-                <p className="text-xs text-white font-medium">¿Galería Privada de Cliente?</p>
-                <p className="text-[11px] text-zinc-400">
-                  Si la marcas como privada, estará oculta del catálogo general y solo se abrirá desde el Portal de Clientes con su PIN de apertura.
-                </p>
+            <div className="p-4 sm:p-5 rounded-xl bg-black/40 border border-white/5 space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-xs text-white font-medium">¿Galería Privada de Cliente?</p>
+                  <p className="text-[11px] text-zinc-400">
+                    Solicita el PIN de apertura antes de entrar al álbum. Además puedes elegir si aparece visible en Colecciones o se oculta por completo.
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={galleryForm.isPrivate}
+                    onChange={(e) => setGalleryForm({ ...galleryForm, isPrivate: e.target.checked })}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500" />
+                </label>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={galleryForm.isPrivate}
-                  onChange={(e) => setGalleryForm({ ...galleryForm, isPrivate: e.target.checked })}
-                  className="sr-only peer"
-                />
-                <div className="w-11 h-6 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500" />
-              </label>
+
+              {galleryForm.isPrivate && (
+                <div className="pt-3 border-t border-white/5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-amber-300">
+                      Apariencia en la página Colecciones:
+                    </span>
+                    {!galleryForm.accessPin.trim() && !galleryForm.downloadPin.trim() && (
+                      <span className="text-[10px] font-mono text-rose-300">
+                        Tip: asigna un PIN de apertura arriba para que el cliente pueda abrirla.
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {[
+                      {
+                        id: 'slide' as PrivateGalleryVisibility,
+                        title: 'Slide de 5 fotos',
+                        desc: 'Muestra la colección en Colecciones rotando 5 fotos aleatorias y pide PIN al dar clic.',
+                      },
+                      {
+                        id: 'blurred' as PrivateGalleryVisibility,
+                        title: 'Portada difuminada',
+                        desc: 'Muestra título y candado sobre portada difuminada sin revelar rostros.',
+                      },
+                      {
+                        id: 'hidden' as PrivateGalleryVisibility,
+                        title: 'Oculta (Solo Portal)',
+                        desc: 'No aparece en Colecciones; solo entra por Portal Clientes o enlace directo.',
+                      },
+                    ].map((opt) => {
+                      const active = galleryForm.privateVisibility === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            setGalleryForm({ ...galleryForm, privateVisibility: opt.id })
+                          }
+                          className={`p-3 rounded-xl border text-left transition-all ${
+                            active
+                              ? 'bg-amber-500/15 border-amber-500/60 text-white'
+                              : 'bg-[#181a1f] border-white/5 text-zinc-400 hover:border-white/15 hover:text-zinc-200'
+                          }`}
+                        >
+                          <p className={`text-xs font-semibold ${active ? 'text-amber-300' : 'text-white'}`}>
+                            {opt.title}
+                          </p>
+                          <p className="text-[10px] leading-relaxed mt-1 text-zinc-400">
+                            {opt.desc}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Optional Expiration Date */}
@@ -7236,7 +7338,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <span>¿Aún no tienes tu API Key?</span>
                 </p>
                 <p className="text-[11px] text-zinc-300 font-light">
-                  Sigue los 5 pasos ilustrados en el Manual para generarla gratis en 3 minutos.
+                  Sigue los 4 pasos ilustrados en el Manual para generarla gratis en 3 minutos o abre directo{' '}
+                  <a
+                    href="https://console.cloud.google.com/apis/credentials"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-amber-300 hover:underline font-mono"
+                  >
+                    Credenciales Google Cloud ↗
+                  </a>
+                  .
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">

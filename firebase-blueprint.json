@@ -49,6 +49,7 @@
         "watermark": { "type": "object" },
         "photos": { "type": "array", "maxItems": 2000 },
         "isPrivate": { "type": "boolean" },
+        "privateVisibility": { "type": "string", "enum": ["slide", "blurred", "hidden"], "maxLength": 20 },
         "driveFolderId": { "type": "string", "maxLength": 200 },
         "expiresAt": { "type": "string", "maxLength": 40 },
         "viewsCount": { "type": "number" },

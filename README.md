@@ -38,7 +38,8 @@ La mayoría de los fotógrafos pagan suscripciones costosas en inglés o entrega
 
 - **URL Independiente o Dominio Propio:** Tu marca en `studiophotomx.vercel.app/tu-estudio` (o tu propio dominio) con logotipo, favicon, colores, biografía, equipo técnico y paquetes editables al instante.
 - **Cero Costos de Almacenamiento en Fotos Pesadas:** Importa y re-sincroniza carpetas completas directamente desde tu **Google Drive** en un clic (`🔄 Actualizar desde Drive`), conservando los originales en tu nube y mostrando galerías rápidas y protegidas.
-- **Entrega Privada con Doble PIN y Vigencia:** PIN de apertura para colecciones confidenciales, PIN independiente para descargas `.JPG` / `.ZIP` en máxima resolución, solicitud de PIN por WhatsApp y fecha de expiración automática.
+- **Galerías Privadas Visibles sin Exponer el Contenido:** Elige si tus colecciones privadas se exhiben en *Colecciones* como un **Slide aleatorio de 5 fotos** con candado, con **Portada difuminada** o **Ocultas** solo en Portal Clientes. Al hacer clic, se exige el PIN e incluye solicitud directa por WhatsApp al fotógrafo titular.
+- **Entrega Privada con Doble PIN y Vigencia:** PIN de apertura para colecciones confidenciales, PIN independiente para descargas `.JPG` / `.ZIP` en máxima resolución y fecha de expiración automática.
 - **Control Total de Clientes (Leads, Descargas y Favoritos):** Cada descarga y fotografía marcada como favorita ❤️ queda auditada con nombre, correo y teléfono verificado a 10 dígitos, lista para exportar a CSV o copiar para **Adobe Lightroom**.
 - **Portafolio Editorial en PDF con QR en Segundos:** Genera un PDF profesional listo para enviar a novios, marcas o wedding planners sin depender de herramientas externas de IA.
 
@@ -69,24 +70,24 @@ Para acompañar a cada fotógrafo que contrata su espacio sin saturar la interfa
 
 - **Ruta Directa Compartible (`/manual`):** Página editorial privada oculta de la barra de navegación y del buscador público (`studiophotomx.vercel.app/manual`), diseñada para enviarse únicamente por WhatsApp o correo a nuevos estudios contratados.
 - **Pestaña Integrada en el Backend (`Manual`):** Cada fotógrafo autenticado también tiene acceso permanente al manual dentro de su propio panel administrativo (y en la Consola Master).
-- **Contenido Práctico Paso a Paso:**
-  1. Cómo obtener y restringir de forma segura su **Google Drive API Key** en Google Cloud Console (`Google Drive API`).
+- **Contenido Práctico Paso a Paso con Capturas Ampliables:**
+  1. Guía visual en **4 pasos claros** con enlace directo a `https://console.cloud.google.com/apis/credentials`, advertencia explícita para ignorar el aviso azul de Gemini/Cuentas de servicio, selección de `Google Drive API`, restricción por `Sitios web` (botón **Listo → Crear**) y copiado de clave `AIzaSy...`.
   2. Cómo compartir carpetas en Drive e importar cientos de fotos con un clic (o usar Apps Script).
-  3. Uso completo de marcas de agua (`WatermarkCanvas`), PIN de apertura/descarga, vigencias, CMS visual, temas de temporada, favoritos y exportación de Portafolio PDF.
+  3. Uso completo de los **3 modos de galerías privadas** (`slide`, `blurred`, `hidden`), marcas de agua (`WatermarkCanvas`), PIN de apertura/descarga, vigencias, CMS visual, temas de temporada, favoritos y exportación de Portafolio PDF.
 
 ---
 
 ## 📬 Boletín Automático por Espacio vía SMTP (Mañana, Tarde y Noche)
 
-Implementado 100% en servidor (`/api/newsletter-digest.ts` + Vercel Cron Jobs) sin saturar la bandeja del fotógrafo:
+Implementado 100% en servidor (`/api/newsletter-digest.ts` + Vercel Cron Jobs) en formato **E-Card editorial** sin saturar la bandeja del fotógrafo:
 
 - **3 Resúmenes Programados al Día (`America/Mexico_City`):**
   - **Mañana (`09:00` h):** Agrupa la actividad ocurrida desde las 20:00 h de la noche anterior.
   - **Tarde (`14:00` h):** Agrupa la actividad desde las 09:00 h.
   - **Noche (`20:00` h):** Agrupa la actividad desde las 14:00 h.
+- **Boletín E-Card Solo con Colecciones Activas:** Muestra miniaturas y E-cards **únicamente de las colecciones que tuvieron movimientos reales en el bloque**, separando claramente las **novedades del bloque** (`+N en bloque`) del **acumulado histórico** (`Total: X`) en KPIs de Favoritos, Descargas, Vistas y Contactos.
 - **Respeto Estricto a Horarios de Descanso (`22:00 – 08:59` h):** Bloqueo automático nocturno en el servidor; cualquier movimiento nocturno se incluye limpiamente en el boletín de las 09:00 h.
-- **Solo si Hay Actualizaciones:** Cada estudio activo recibe su boletín únicamente cuando registra novedades en su ventana (cotizaciones, descargas, favoritos, galerías nuevas/editadas, cambios en CMS o solicitudes de contratación en el portal principal para el Super Admin).
-- **Cero Exposición de Datos Personales:** El boletín consulta únicamente métricas y marcas de tiempo no personales (`studioActivity`), enviando el enlace seguro para ver los datos completos dentro del panel autenticado.
+- **Cero Exposición de Datos Personales:** El boletín consulta métricas sin PII (`studioActivity`) y resúmenes visuales de galerías, enviando el enlace seguro para revisar el detalle completo dentro del panel autenticado.
 
 ---
 
@@ -96,18 +97,18 @@ Toda la plataforma opera en tiempo real con **Firebase Authentication** y **Clou
 
 | Colección Firestore | Función & Aislamiento |
 | :--- | :--- |
-| `photographers` | Directorio maestro por estudio (`slug`, dominio personalizado, `validFrom`/`validUntil`, `active`, credenciales Drive y `reportEmail`). Solo el Super Admin crea/borra; cada dueño edita únicamente su perfil operativo. |
-| `galleries` | Colecciones aisladas por `photographerId`, orden manual (`displayOrder`), marca de agua, PINs, `viewsCount` (+1 acotado) y `expiresAt`. Galerías privadas ocultas del catálogo y buscador público. |
+| `photographers` | Directorio maestro por estudio (`slug`, dominio personalizado, `validFrom`/`validUntil`, `active`, credenciales Drive, `email` Gmail titular y `reportEmail`). Solo el Super Admin crea/borra; cada dueño entra con Google Auth y edita únicamente su perfil operativo. |
+| `galleries` | Colecciones aisladas por `photographerId`, orden manual (`displayOrder`), visibilidad privada (`privateVisibility`: `'slide' \| 'blurred' \| 'hidden'`), marca de agua, PINs, `viewsCount` (+1 acotado) y `expiresAt`. |
 | `siteConfig` | CMS independiente por estudio (`main` para fundador, `<photographerId>` para tenants y `platform_pricing` para precios/descuentos globales). |
 | `inquiries` | Cotizaciones por estudio y leads de contratación (`__platform__`). Lectura exclusiva del estudio propietario o Super Admin. |
 | `downloadLogs` / `favoriteLogs` | Auditoría en vivo de descargas (`.JPG`/`.ZIP`) y favoritos ❤️. Lectura bloqueada al público; solo accesible al dueño del espacio o Super Admin. |
 | `studioActivity` | Contadores y timestamps **100% libres de PII** (`inquiriesCount`, `downloadsCount`, `favoritesCount`) con incremento monotónico (`+1`) para disparar boletines sin exponer datos de clientes. |
-| `users` | Cuentas y roles del estudio (`fotografo`, `colaborador`, `asistente`, `editor`, `cliente`) protegidos contra lectura pública. |
+| `users` | Cuentas básicas de **clientes** (sin acceso administrativo local ni privilegios backend) protegidas contra lectura pública. |
 
 ### Capas Anti-Spam, Compresión & Hardening
-- **Firebase Auth con Google Sign-In (`email_verified == true`):** El acceso al Backend y a la Consola Master valida el correo verificado contra el titular del estudio (`isTenantOwner`) o Super Admin (`isSuperAdmin`).
+- **Backend 100% Protegido con Google Auth (`email_verified == true`):** Se eliminó el acceso local al Backend y a la Consola Master; únicamente el correo Gmail asignado al titular (`isTenantOwner`) o Super Admin (`isSuperAdmin`) puede iniciar sesión administrativa. Los clientes conservan acceso básico exclusivo de lectura/favoritos/descargas.
 - **Honeypot Invisible + Enfriamiento Anti-Flood:** Los formularios públicos de contacto y contratación incluyen campos trampa invisibles para bots y bloqueo temporal entre envíos consecutivos.
-- **Validación Estricta en Servidor (`firestore.rules`) y Cliente:** Listas blancas de llaves (`keys().hasOnly`), regex de correo válido, teléfono obligatorio de **10 dígitos numéricos**, tamaño máximo de campos y bloqueo de URLs privadas/locales (anti-SSRF) en `/api/download`.
+- **Validación Estricta en Servidor (`firestore.rules`) y Cliente:** Listas blancas de llaves (`keys().hasOnly`), validación de enum (`privateVisibility`), regex de correo válido, teléfono obligatorio de **10 dígitos numéricos**, tamaño máximo de campos y bloqueo de URLs privadas/locales (anti-SSRF) en `/api/download`.
 - **Compresión y Carga Diferida (`Code Splitting`):** Los paneles administrativos (`AdminPanel`, `RootAdminConsole`, `PhotographerManualPage`), `jsPDF`, `JSZip`, `Firebase` e íconos se dividen en *chunks* independientes con minificación `esbuild`, compresión CSS y eliminación de código muerto/debug en producción; las imágenes subidas al CMS se comprimen automáticamente en cliente (`imageCompressor.ts`).
 
 ---
@@ -115,13 +116,14 @@ Toda la plataforma opera en tiempo real con **Firebase Authentication** y **Clou
 ## ✨ Todas las Funcionalidades del Estudio
 
 1. **Navegación Editorial & Historial Nativo (`pushState` / `popstate`):** Inicio directo en Biografía, navegación sincronizada con el botón *Atrás* en móviles y escritorio sin saturar el historial en el visor Lightbox.
-2. **Galerías Editoriales Íntegras (`object-contain`):** Portadas sin recortes sobre halo ambiental difuminado, clicables en alta resolución, orden manual de galerías y 5 modos rápidos de ordenamiento de fotos.
-3. **Exportador de Portafolio PDF (Sin IA, con QR):** Tema Oscuro Editorial o Claro Imprimible, fecha viva, selección de colecciones, tarifas editables y código QR escaneable.
-4. **Campanita de Notificaciones Sincronizada en la Nube:** Agrupa descargas, favoritos y cotizaciones con estado de lectura persistido entre dispositivos.
-5. **Enlaces Directos Compartibles (`?galeria=...&foto=...`):** Desbloqueo automático por PIN al abrir enlaces privados y deshabilitación automática de descargas al vencer la vigencia de la galería.
-6. **Motor de Marcas de Agua (`WatermarkCanvas`) & Anticopia:** 8 estilos/posiciones, 5 tamaños (`XS`–`XL`), color y opacidad en vivo, más bloqueo preventivo de clic derecho y arrastre.
-7. **Sincronización con Google Drive:** Compatible con **Drive API Key v3**, **Apps Script** y OAuth opcional.
-8. **CMS Completo, Instagram Oficial & Temas de Temporada:** Presets instantáneos (Oscuro Editorial, Blanco Galería, Navidad, Halloween, San Valentín, Primavera), iconos vectoriales temáticos y sonido opcional de obturador mecánico en el footer.
+2. **Exhibición Segura de Galerías Privadas (`slide` / `blurred` / `hidden`):** Presume sesiones privadas con un slide automático de **5 fotos aleatorias** (o portada difuminada) protegidas por PIN de acceso y botón directo de **solicitud de PIN por WhatsApp** al fotógrafo titular.
+3. **Galerías Editoriales Íntegras (`object-contain`):** Portadas sin recortes sobre halo ambiental difuminado, clicables en alta resolución, orden manual de galerías y 5 modos rápidos de ordenamiento de fotos.
+4. **Exportador de Portafolio PDF (Sin IA, con QR):** Tema Oscuro Editorial o Claro Imprimible, fecha viva, selección de colecciones, tarifas editables y código QR escaneable.
+5. **Campanita de Notificaciones Sincronizada en la Nube:** Agrupa descargas, favoritos y cotizaciones con estado de lectura persistido entre dispositivos.
+6. **Enlaces Directos Compartibles (`?galeria=...&foto=...`):** Desbloqueo automático por PIN al abrir enlaces privados y deshabilitación automática de descargas al vencer la vigencia de la galería.
+7. **Motor de Marcas de Agua (`WatermarkCanvas`) & Anticopia:** 8 estilos/posiciones, 5 tamaños (`XS`–`XL`), color y opacidad en vivo, más bloqueo preventivo de clic derecho y arrastre.
+8. **Sincronización con Google Drive:** Compatible con **Drive API Key v3**, **Apps Script** y OAuth opcional.
+9. **CMS Completo, Instagram Oficial & Temas de Temporada:** Presets instantáneos (Oscuro Editorial, Blanco Galería, Navidad, Halloween, San Valentín, Primavera), iconos vectoriales temáticos y sonido opcional de obturador mecánico en el footer.
 
 ---
 
@@ -131,18 +133,19 @@ Toda la plataforma opera en tiempo real con **Firebase Authentication** y **Clou
 studiophoto/
 ├── api/
 │   ├── download.ts                     # Proxy serverless seguro para descarga .JPG sin CORS (anti-SSRF)
-│   └── newsletter-digest.ts            # Boletín SMTP automático por estudio (3 horarios, descanso y solo novedades)
+│   └── newsletter-digest.ts            # Boletín E-Card SMTP por estudio (3 horarios, descanso y solo colecciones activas)
+├── public/assets/aistudio/             # Capturas oficiales de guía rápida del Manual de API Key (depuradas)
 ├── firebase-applet-config.json         # Configuración del proyecto Firebase / Firestore
 ├── firebase-blueprint.json             # Esquema estructural sincronizado de colecciones Firestore
-├── firestore.rules                     # Reglas hardened con Firebase Auth, aislamiento multi-tenant y anti-spam
+├── firestore.rules                     # Reglas hardened con Google Auth exclusivo, privateVisibility y anti-spam
 ├── vercel.json                         # Reescritura SPA multi-estudio y 3 Cron Jobs diarios (09:00, 14:00, 20:00 CDMX)
 ├── .env.example                        # Plantilla de variables SMTP y CRON_SECRET para producción
 └── src/
     ├── components/
-    │   ├── AdminAuthModal.tsx          # Inicio de sesión administrativo con Google (Firebase Auth) y respaldo
+    │   ├── AdminAuthModal.tsx          # Inicio de sesión administrativo exclusivo con Google Auth
     │   ├── AdminNotificationBell.tsx   # Campanita de alertas en tiempo real sincronizada en Firestore
     │   ├── AdminPanel.tsx              # Backend completo por estudio (Galerías, Drive, CMS, Temas, Manual, Auditoría)
-    │   ├── AuthModal.tsx               # Acceso y registro de clientes/equipo
+    │   ├── AuthModal.tsx               # Acceso y registro básico para clientes
     │   ├── BiographyPage.tsx           # Portada editorial de estudio (Biografía, Principios, Equipo Técnico)
     │   ├── ClientPortalPage.tsx        # Portal privado por PIN de apertura (protegido contra adivinación parcial)
     │   ├── CloudSyncToast.tsx          # Feedback visual de sincronización en nube
@@ -150,13 +153,13 @@ studiophoto/
     │   ├── FavoriteAuthModal.tsx       # Registro validado al marcar favoritos ❤️
     │   ├── FirebaseAuthBanner.tsx      # Recordatorio de vinculación Google Auth para escrituras protegidas
     │   ├── Footer.tsx                  # Pie dinámico con control de sonido de obturador y enlaces fijos
-    │   ├── GalleryGrid.tsx             # Catálogo público (excluye galerías privadas de búsquedas públicas)
+    │   ├── GalleryGrid.tsx             # Catálogo público con modo slide aleatorio (5 fotos), difuminado u oculto en privadas
     │   ├── GalleryView.tsx             # Vista editorial, ordenamiento rápido, favoritos y descarga .ZIP/.JPG
     │   ├── InstagramFeed.tsx           # Carrusel oficial de publicaciones de Instagram
     │   ├── Navbar.tsx                  # Barra de navegación editorial responsiva
     │   ├── PhotoLightbox.tsx           # Visor HD con zoom, EXIF, favoritos y enlace directo por foto
-    │   ├── PhotographerManager.tsx     # Gestión de fotógrafos, rutas, vigencias y Drive keys
-    │   ├── PhotographerManualPage.tsx  # Manual del Fotógrafo (/manual oculta y pestaña interna) + guía API Key
+    │   ├── PhotographerManager.tsx     # Gestión de fotógrafos, correo Gmail titular, rutas, vigencias y Drive keys
+    │   ├── PhotographerManualPage.tsx  # Manual del Fotógrafo (/manual) + guía ilustrada en 4 pasos para API Key
     │   ├── PinModal.tsx                # Validación de PIN de descarga, WhatsApp y registro en Firestore
     │   ├── PlatformPricingManager.tsx  # Editor en vivo de precios, vigencias y descuentos por lanzamiento
     │   ├── PlatformRootPage.tsx        # Landing comercial de StudioPhoto con planes y contratación anti-spam

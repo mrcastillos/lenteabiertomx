@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { Lock, MessageCircle } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { GalleryGrid } from './components/GalleryGrid';
@@ -553,8 +554,16 @@ export default function App() {
   const handleSelectGallery = (
     gallery: Gallery,
     initialPhotoId?: string,
-    options?: { replaceHistory?: boolean }
+    options?: { replaceHistory?: boolean; bypassPinCheck?: boolean }
   ) => {
+    if (!options?.bypassPinCheck && gallery.isPrivate && !isGalleryPinVerifiedInSession(gallery.id)) {
+      setPendingSharedPhotoId(initialPhotoId || null);
+      setPrivateLinkGallery(gallery);
+      setPrivateLinkPinInput('');
+      setPrivateLinkPinError(false);
+      return;
+    }
+
     const viewKey = `lente_abierto_viewed_${gallery.id}`;
     let alreadyViewed = false;
     try {
@@ -635,7 +644,7 @@ export default function App() {
     if (!matched) return;
 
     setPendingSharedSlug(null);
-    if (matched.isPrivate && matched.accessPin && !isGalleryPinVerifiedInSession(matched.id)) {
+    if (matched.isPrivate && !isGalleryPinVerifiedInSession(matched.id)) {
       setPrivateLinkGallery(matched);
       setPrivateLinkPinInput('');
       setPrivateLinkPinError(false);
@@ -1215,16 +1224,20 @@ export default function App() {
         isPlatformRoot={false}
       />
 
-      {/* Direct Shared Link PIN Unlock Modal (when opening a private gallery URL directly) */}
+      {/* Private Gallery PIN Unlock Modal (Colecciones click or direct shared URL) */}
       {privateLinkGallery && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
           <div className="relative w-full max-w-md bg-[#121316] border border-amber-500/30 rounded-3xl shadow-2xl p-6 sm:p-8 text-zinc-200">
             <div className="text-center mb-5 space-y-2">
               <div className="w-14 h-14 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto overflow-hidden">
                 {siteContent.general?.logoIconUrl ? (
-                  <img src={siteContent.general.logoIconUrl} alt={siteContent.general?.brandName || 'Logo'} className="w-full h-full object-cover" />
+                  <img
+                    src={siteContent.general.logoIconUrl}
+                    alt={siteContent.general?.brandName || 'Logo'}
+                    className="w-full h-full object-cover"
+                  />
                 ) : (
-                  <span className="text-lg">🔒</span>
+                  <Lock className="w-6 h-6" />
                 )}
               </div>
               <p className="text-[10px] font-mono uppercase tracking-[0.22em] text-amber-400">
@@ -1244,14 +1257,24 @@ export default function App() {
                 const attempt = privateLinkPinInput.trim().toLowerCase();
                 const validOpenPin = (privateLinkGallery.accessPin || '').trim().toLowerCase();
                 const validDlPin = (privateLinkGallery.downloadPin || '').trim().toLowerCase();
-                if (attempt && (attempt === validOpenPin || (validDlPin && attempt === validDlPin))) {
+                const hasConfiguredPin = Boolean(validOpenPin || validDlPin);
+
+                if (
+                  hasConfiguredPin &&
+                  attempt &&
+                  ((validOpenPin && attempt === validOpenPin) ||
+                    (validDlPin && attempt === validDlPin))
+                ) {
                   const target = privateLinkGallery;
                   const targetPhotoId = pendingSharedPhotoId || undefined;
                   setGalleryPinVerifiedInSession(target.id);
                   setPrivateLinkGallery(null);
                   setPrivateLinkPinError(false);
                   setPendingSharedPhotoId(null);
-                  handleSelectGallery(target, targetPhotoId, { replaceHistory: true });
+                  handleSelectGallery(target, targetPhotoId, {
+                    replaceHistory: true,
+                    bypassPinCheck: true,
+                  });
                 } else {
                   setPrivateLinkPinError(true);
                 }
@@ -1275,7 +1298,9 @@ export default function App() {
               />
               {privateLinkPinError && (
                 <p className="text-xs text-red-400 text-center">
-                  PIN incorrecto. Verifica la clave enviada por el estudio.
+                  {privateLinkGallery.accessPin?.trim() || privateLinkGallery.downloadPin?.trim()
+                    ? 'PIN incorrecto. Verifica la clave enviada por el estudio.'
+                    : 'Esta colección privada aún no tiene PIN configurado. Solicita la clave por WhatsApp.'}
                 </p>
               )}
               <div className="flex items-center gap-3 pt-1">
@@ -1283,6 +1308,7 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     setPrivateLinkGallery(null);
+                    setPendingSharedPhotoId(null);
                     replaceAppHistoryState(
                       {
                         lenteApp: true,
@@ -1307,6 +1333,36 @@ export default function App() {
                 </button>
               </div>
             </form>
+
+            {(() => {
+              const rawWa = (
+                siteContent.contact?.whatsapp ||
+                activeTenant?.whatsapp ||
+                ''
+              ).replace(/[^0-9]/g, '');
+              const cleanWa = rawWa.length === 10 ? `52${rawWa}` : rawWa;
+              const studioDisplayName =
+                siteContent.general?.brandName || activeTenant?.brandName || 'este estudio';
+              const photographerDisplayName =
+                siteContent.biography?.photographerName || activeTenant?.name || studioDisplayName;
+              if (!cleanWa) return null;
+              return (
+                <div className="mt-5 pt-4 border-t border-white/5 text-center text-[11px] text-zinc-400 space-y-1.5">
+                  <p>¿Extraviaste tu clave o aún no la recibes?</p>
+                  <a
+                    href={`https://wa.me/${cleanWa}?text=${encodeURIComponent(
+                      `Hola ${photographerDisplayName}, solicito la clave de mi galería privada "${privateLinkGallery.title}" en ${studioDisplayName}`
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-amber-400 hover:text-amber-300 font-medium inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Solicitar clave a {photographerDisplayName} por WhatsApp</span>
+                  </a>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

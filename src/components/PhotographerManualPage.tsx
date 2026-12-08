@@ -15,6 +15,9 @@ import {
   CheckCircle2,
   ArrowRight,
   Sliders,
+  AlertTriangle,
+  ZoomIn,
+  X,
 } from 'lucide-react';
 import { PLATFORM_BASE_URL } from '../services/tenantService';
 import { ThemedCameraIcon } from './ThemedCameraIcon';
@@ -76,6 +79,8 @@ function resolveInitialSection(explicit?: ManualSectionId): ManualSectionId {
 
 const MANUAL_URL = `${PLATFORM_BASE_URL}/manual`;
 const REFERRER_ORIGIN_PATTERN = `${PLATFORM_BASE_URL}/*`;
+const GOOGLE_CLOUD_CREDENTIALS_URL = 'https://console.cloud.google.com/apis/credentials';
+const GOOGLE_DRIVE_LIBRARY_URL = 'https://console.cloud.google.com/apis/library/drive.googleapis.com';
 
 export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
   embedded = false,
@@ -89,6 +94,7 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
   );
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [checkedSteps, setCheckedSteps] = useState<Record<string, boolean>>({});
+  const [zoomedShot, setZoomedShot] = useState<{ src: string; title: string; caption: string } | null>(null);
 
   useEffect(() => {
     if (initialSection && VALID_SECTIONS.includes(initialSection)) {
@@ -230,7 +236,7 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
                 {
                   id: 'step-3',
                   title: '3. Crea tu API Key gratuita de Google Drive',
-                  desc: 'Sigue la sección 02 de este manual para habilitar Google Drive API en Google Cloud y pegarla en la pestaña Google Drive.',
+                  desc: 'Sigue los 4 pasos ilustrados de la sección 02 para habilitar Google Drive API en Credenciales de Google Cloud y pegarla en Google Drive.',
                 },
                 {
                   id: 'step-4',
@@ -277,82 +283,34 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
               <div>
                 <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-amber-400 flex items-center gap-1.5">
                   <KeyRound className="w-3.5 h-3.5" />
-                  <span>02 · Guía paso a paso (100% gratuita)</span>
+                  <span>02 · Guía visual en 4 pasos (100% gratuita)</span>
                 </p>
                 <h2 className="font-editorial text-2xl sm:text-3xl text-white mt-1">
-                  Cómo obtener tu API Key de Google Drive
+                  Cómo obtener tu API Key de Google Drive sin enredos
                 </h2>
                 <p className="text-xs text-zinc-400 font-light mt-1 max-w-2xl">
-                  Tu API Key permite que StudioPhoto lea tus carpetas de Google Drive de forma directa y segura sin cobrar almacenamiento extra y sin mezclarse con otros fotógrafos. No requiere tarjeta ni pagos en Google.
+                  Tu API Key permite que StudioPhoto lea tus carpetas de Google Drive de forma directa y segura, sin costo extra ni tarjeta en Google. Haz clic en cualquier captura para verla en grande.
                 </p>
               </div>
 
               <a
-                href="https://console.cloud.google.com/"
+                href={GOOGLE_CLOUD_CREDENTIALS_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-4 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold uppercase tracking-wider inline-flex items-center gap-2 shrink-0 whitespace-nowrap"
+                className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-semibold uppercase tracking-wider inline-flex items-center gap-2 shrink-0 whitespace-nowrap shadow-lg shadow-amber-500/20"
               >
-                <span>Abrir Google Cloud Console</span>
+                <span>Abrir Google Cloud Credenciales</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
             </div>
 
-            <div className="space-y-4">
-              {[
-                {
-                  num: 'Paso 1',
-                  title: 'Inicia sesión y crea un proyecto en Google Cloud',
-                  body: 'Ingresa a console.cloud.google.com con tu cuenta de Google/Gmail donde subes tus fotografías. Arriba a la izquierda, haz clic en el selector de proyecto y presiona "Proyecto nuevo". Ponle un nombre fácil (por ejemplo: StudioPhoto Drive) y presiona Crear.',
-                },
-                {
-                  num: 'Paso 2',
-                  title: 'Habilita la API de Google Drive',
-                  body: 'Asegúrate de tener seleccionado tu proyecto nuevo. En el menú lateral izquierdo entra a "API y servicios" → "Biblioteca" (Library). En el buscador escribe "Google Drive API", haz clic en el resultado oficial de Google y presiona el botón azul "Habilitar" (Enable).',
-                },
-                {
-                  num: 'Paso 3',
-                  title: 'Genera tu Clave de API (API Key)',
-                  body: 'En el mismo menú de "API y servicios", entra a "Credenciales" (Credentials). Haz clic arriba en "+ Crear credenciales" y selecciona "Clave de API" (API key). En segundos aparecerá una ventana con tu clave (empieza con AIza...). Cópiala.',
-                },
-                {
-                  num: 'Paso 4',
-                  title: 'Protege tu API Key para que solo funcione en tu estudio (Recomendado)',
-                  body: 'En esa misma pantalla, haz clic en "Editar clave de API". En "Restricciones de aplicación" selecciona "Sitios web" (Websites) y agrega el dominio autorizado de abajo. Luego en "Restricciones de API" marca "Restringir clave" y selecciona únicamente "Google Drive API". Guarda los cambios.',
-                },
-                {
-                  num: 'Paso 5',
-                  title: 'Guárdala en StudioPhoto',
-                  body: 'Pega tu API Key en la pestaña "Google Drive" dentro de tu Backend (o compártela con el administrador de la plataforma para dejarla fija en tu ficha de fotógrafo). A partir de ese momento todas tus importaciones usarán tu propia cuota gratuita de Google.',
-                },
-              ].map((step) => (
-                <div
-                  key={step.num}
-                  className="p-5 rounded-2xl bg-[#181a1f] border border-white/5 space-y-2"
-                >
-                  <div className="flex flex-wrap items-baseline gap-2.5">
-                    <span className="text-xs font-mono font-semibold text-amber-400 uppercase tracking-wider">
-                      {step.num}
-                    </span>
-                    <span className="text-zinc-600" aria-hidden="true">·</span>
-                    <h3 className="text-sm sm:text-base font-medium text-white">
-                      {step.title}
-                    </h3>
-                  </div>
-                  <p className="text-xs text-zinc-400 font-light leading-relaxed">
-                    {step.body}
-                  </p>
-                </div>
-              ))}
-            </div>
-
-            {/* Copyable referrer URL helper */}
-            <div className="p-4 rounded-2xl bg-black/40 border border-amber-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            {/* Copyable referrer URL helper right above the steps so they have it handy */}
+            <div className="p-4 rounded-2xl bg-black/45 border border-amber-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-1">
                 <p className="text-xs font-medium text-white">
-                  URL para copiar en "Restricciones de sitio web" de Google Cloud:
+                  URL autorizada para pegar en el Paso 3 (<span className="text-amber-300">Restricciones de sitios web</span>):
                 </p>
-                <p className="text-xs font-mono text-amber-300">{REFERRER_ORIGIN_PATTERN}</p>
+                <p className="text-xs font-mono text-amber-300 break-all">{REFERRER_ORIGIN_PATTERN}</p>
               </div>
               <button
                 type="button"
@@ -362,7 +320,7 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
                 {copiedKey === 'referrer' ? (
                   <>
                     <Check className="w-3.5 h-3.5 text-emerald-400" />
-                    <span className="text-emerald-300">Copiado</span>
+                    <span className="text-emerald-300">URL Copiada</span>
                   </>
                 ) : (
                   <>
@@ -373,8 +331,215 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
               </button>
             </div>
 
+            {/* Paso 1 */}
+            <div className="p-5 rounded-2xl bg-[#181a1f] border border-white/10 space-y-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-3">
+                <div className="flex flex-wrap items-baseline gap-2.5">
+                  <span className="text-xs font-mono font-semibold text-amber-400 uppercase tracking-wider">
+                    Paso 1
+                  </span>
+                  <span className="text-zinc-600" aria-hidden="true">·</span>
+                  <h3 className="text-sm sm:text-base font-medium text-white">
+                    Activa primero "Google Drive API" en tu proyecto
+                  </h3>
+                </div>
+                <a
+                  href={GOOGLE_DRIVE_LIBRARY_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[11px] font-mono text-amber-300 hover:text-amber-200 inline-flex items-center gap-1 underline underline-offset-4"
+                >
+                  <span>Ir directo a habilitar Google Drive API</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+              <p className="text-xs text-zinc-300 font-light leading-relaxed">
+                1. Entra con tu cuenta Gmail donde guardas tus fotos. Si es la primera vez, arriba a la izquierda presiona el selector de proyecto → <strong className="text-white">Proyecto nuevo</strong> (ej. <code className="text-amber-300">StudioPhoto Drive</code>) y dale <strong className="text-white">Crear</strong>.
+                <br />
+                2. Entra al enlace de <strong className="text-white">Habilitar Google Drive API</strong> de arriba y presiona el botón azul <strong className="text-amber-300">Habilitar (Enable)</strong>.
+                <br />
+                3. Luego entra a{' '}
+                <a
+                  href={GOOGLE_CLOUD_CREDENTIALS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-amber-300 hover:underline font-mono"
+                >
+                  console.cloud.google.com/apis/credentials
+                </a>{' '}
+                para crear tu clave.
+              </p>
+            </div>
+
+            {/* Paso 2 with Screenshot 1 */}
+            <div className="p-5 rounded-2xl bg-[#181a1f] border border-white/10 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+              <div className="lg:col-span-6 space-y-3">
+                <div className="flex flex-wrap items-baseline gap-2.5">
+                  <span className="text-xs font-mono font-semibold text-amber-400 uppercase tracking-wider">
+                    Paso 2
+                  </span>
+                  <span className="text-zinc-600" aria-hidden="true">·</span>
+                  <h3 className="text-sm sm:text-base font-medium text-white">
+                    Crea la Clave de API y selecciona "Google Drive API"
+                  </h3>
+                </div>
+                <p className="text-xs text-zinc-300 font-light leading-relaxed">
+                  En Credenciales haz clic arriba en <strong className="text-white">+ Crear credenciales</strong> → <strong className="text-amber-300">Clave de API</strong>. Se abrirá una ventana como la captura:
+                </p>
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-100/90 flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <span>
+                    <strong className="text-white">Ignora el recuadro azul de "Cuenta de servicio / Gemini":</strong> Google lo muestra por defecto para funciones de inteligencia artificial. <strong>No crees cuenta de servicio</strong> ni clave de autorización.
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-300 font-light leading-relaxed">
+                  Solo abre el menú <strong className="text-white">"Elige las restricciones de API"</strong>, busca y marca <strong className="text-amber-300">Google Drive API</strong> y presiona el botón azul <strong className="text-white">Aceptar</strong>.
+                </p>
+              </div>
+              <div className="lg:col-span-6">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setZoomedShot({
+                      src: '/assets/aistudio/image_f75324b0.png',
+                      title: 'Paso 2 · Seleccionar Google Drive API',
+                      caption: 'Ignora el recuadro azul de Gemini, marca únicamente "Google Drive API" y presiona Aceptar.',
+                    })
+                  }
+                  className="group relative block w-full overflow-hidden rounded-2xl border border-white/15 bg-black/50 text-left shadow-xl hover:border-amber-500/50 transition-all"
+                >
+                  <img
+                    src="/assets/aistudio/image_f75324b0.png"
+                    alt="Ventana Crear clave de API seleccionando Google Drive API y Aceptar"
+                    className="w-full max-h-80 object-contain mx-auto bg-white"
+                    loading="lazy"
+                  />
+                  <div className="px-3.5 py-2.5 bg-black/80 border-t border-white/10 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-zinc-300">
+                      Marca <strong className="text-amber-300">Google Drive API</strong> y pulsa <strong className="text-white">Aceptar</strong>
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono text-amber-400 shrink-0">
+                      <ZoomIn className="w-3.5 h-3.5" />
+                      Ampliar
+                    </span>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {/* Paso 3 with Screenshot 2 */}
+            <div className="p-5 rounded-2xl bg-[#181a1f] border border-white/10 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+              <div className="lg:col-span-6 space-y-3">
+                <div className="flex flex-wrap items-baseline gap-2.5">
+                  <span className="text-xs font-mono font-semibold text-amber-400 uppercase tracking-wider">
+                    Paso 3
+                  </span>
+                  <span className="text-zinc-600" aria-hidden="true">·</span>
+                  <h3 className="text-sm sm:text-base font-medium text-white">
+                    Elige "Sitios web", pega la URL y presiona "Listo"
+                  </h3>
+                </div>
+                <p className="text-xs text-zinc-300 font-light leading-relaxed">
+                  Sin salir de esa misma ventana, baja a <strong className="text-white">Restricciones de aplicaciones</strong>:
+                </p>
+                <ul className="space-y-1.5 text-xs text-zinc-300 font-light leading-relaxed list-disc pl-4">
+                  <li>
+                    Marca la opción <strong className="text-amber-300">Sitios web</strong>.
+                  </li>
+                  <li>
+                    En el campo <strong className="text-white">Sitio web *</strong> pega la URL copiada arriba (<code className="text-amber-300">{REFERRER_ORIGIN_PATTERN}</code>).
+                  </li>
+                  <li>
+                    <strong className="text-white">Muy importante:</strong> presiona el botón <strong className="text-amber-300">Listo</strong> junto al campo hasta ver que tu sitio aparezca agregado en la lista de abajo (dejará de decir <em>"No hay filas para mostrar"</em>).
+                  </li>
+                  <li>
+                    Al final, haz clic en el botón azul <strong className="text-white">Crear</strong> abajo a la izquierda.
+                  </li>
+                </ul>
+              </div>
+              <div className="lg:col-span-6">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setZoomedShot({
+                      src: '/assets/aistudio/image_a6b79821.png',
+                      title: 'Paso 3 · Restricciones de Sitios Web y botón Listo',
+                      caption: 'Selecciona Sitios web, pega tu dominio, presiona "Listo" antes de pulsar "Crear".',
+                    })
+                  }
+                  className="group relative block w-full overflow-hidden rounded-2xl border border-white/15 bg-black/50 text-left shadow-xl hover:border-amber-500/50 transition-all"
+                >
+                  <img
+                    src="/assets/aistudio/image_a6b79821.png"
+                    alt="Configuración de Sitios web con campo Sitio web, botón Listo y botón Crear"
+                    className="w-full max-h-80 object-contain mx-auto bg-white"
+                    loading="lazy"
+                  />
+                  <div className="px-3.5 py-2.5 bg-black/80 border-t border-white/10 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-zinc-300">
+                      Elige <strong className="text-amber-300">Sitios web</strong> → pega URL → <strong className="text-white">Listo</strong> → <strong className="text-white">Crear</strong>
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono text-amber-400 shrink-0">
+                      <ZoomIn className="w-3.5 h-3.5" />
+                      Ampliar
+                    </span>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {/* Paso 4 with Screenshot 3 */}
+            <div className="p-5 rounded-2xl bg-[#181a1f] border border-white/10 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+              <div className="lg:col-span-6 space-y-3">
+                <div className="flex flex-wrap items-baseline gap-2.5">
+                  <span className="text-xs font-mono font-semibold text-amber-400 uppercase tracking-wider">
+                    Paso 4
+                  </span>
+                  <span className="text-zinc-600" aria-hidden="true">·</span>
+                  <h3 className="text-sm sm:text-base font-medium text-white">
+                    Copia tu clave "AIzaSy..." y guárdala en StudioPhoto
+                  </h3>
+                </div>
+                <p className="text-xs text-zinc-300 font-light leading-relaxed">
+                  Al instante verás la pantalla <strong className="text-white">"Se creó la clave de API"</strong>. Presiona el icono de copiar junto al campo <strong className="text-amber-300">Tu clave de API</strong> (siempre inicia con <code className="text-amber-300">AIzaSy...</code>).
+                </p>
+                <p className="text-xs text-zinc-400 font-light leading-relaxed">
+                  Por último, pégala dentro de StudioPhoto en la pestaña <strong className="text-white">Google Drive → Google Drive API Key (v3)</strong> y pulsa <strong className="text-amber-300">Guardar Clave Drive</strong>. ¡Listo!
+                </p>
+              </div>
+              <div className="lg:col-span-6">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setZoomedShot({
+                      src: '/assets/aistudio/image_28ccd247.png',
+                      title: 'Paso 4 · Copiar tu clave AIzaSy...',
+                      caption: 'Usa el botón de copiar que aparece junto a "Tu clave de API" y pégala en StudioPhoto.',
+                    })
+                  }
+                  className="group relative block w-full overflow-hidden rounded-2xl border border-white/15 bg-black/50 text-left shadow-xl hover:border-amber-500/50 transition-all"
+                >
+                  <img
+                    src="/assets/aistudio/image_28ccd247.png"
+                    alt="Pantalla final Se creó la clave de API mostrando AIzaSy y botón copiar"
+                    className="w-full max-h-80 object-contain mx-auto bg-white"
+                    loading="lazy"
+                  />
+                  <div className="px-3.5 py-2.5 bg-black/80 border-t border-white/10 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-zinc-300">
+                      Copia la clave <strong className="text-amber-300">AIzaSy...</strong> y pégala en Google Drive
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono text-amber-400 shrink-0">
+                      <ZoomIn className="w-3.5 h-3.5" />
+                      Ampliar
+                    </span>
+                  </div>
+                </button>
+              </div>
+            </div>
+
             {onNavigateAdminTab && (
-              <div className="pt-2">
+              <div className="pt-2 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={() => onNavigateAdminTab('driveSync')}
@@ -384,6 +549,15 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
                   <span>Ir ahora a la pestaña Google Drive</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
+                <a
+                  href={GOOGLE_CLOUD_CREDENTIALS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 text-xs font-mono inline-flex items-center gap-2"
+                >
+                  <span>console.cloud.google.com/apis/credentials</span>
+                  <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
+                </a>
               </div>
             )}
           </section>
@@ -443,7 +617,7 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
                 <span>04 · Privacidad y protección de tu trabajo</span>
               </p>
               <h2 className="font-editorial text-2xl sm:text-3xl text-white mt-1">
-                PIN de apertura, PIN de descarga, marcas de agua y vigencia
+                Galerías privadas visibles, PINs, marcas de agua y vigencia
               </h2>
             </div>
 
@@ -451,11 +625,14 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
               <div className="p-5 rounded-2xl bg-[#181a1f] border border-white/5 space-y-2">
                 <div className="flex items-center gap-2 text-amber-300 text-xs font-mono uppercase">
                   <Lock className="w-3.5 h-3.5" />
-                  <span>Doble PIN Inteligente</span>
+                  <span>Doble PIN y 3 Modos de Exhibición Privada</span>
                 </div>
                 <p className="text-xs text-zinc-400 font-light leading-relaxed">
-                  • <strong className="text-white">PIN de Apertura (Galería Privada):</strong> Oculta la galería al público general; solo entra quien tenga este PIN desde Portal Clientes o tu enlace directo.<br />
-                  • <strong className="text-white">PIN de Descarga:</strong> Permite que el cliente vea las muestras con marca de agua, elija favoritas ❤️ y solo pueda bajar los JPG/.ZIP cuando liquide su sesión y le des este segundo PIN.
+                  • <strong className="text-white">Galería Privada con PIN:</strong> Nadie entra sin clave (incluye botón directo para solicitar el PIN por WhatsApp), y tú decides cómo se muestra en <em>Colecciones</em>:<br />
+                  &nbsp;&nbsp;— <strong className="text-amber-300">Slide de 5 fotos aleatorias</strong>: luce tu trabajo sin revelar toda la sesión.<br />
+                  &nbsp;&nbsp;— <strong className="text-zinc-200">Portada difuminada</strong>: exhibe la tarjeta protegida con candado.<br />
+                  &nbsp;&nbsp;— <strong className="text-zinc-200">Oculta en catálogo</strong>: accesible únicamente con el PIN en Portal Clientes o link directo.<br />
+                  • <strong className="text-white">PIN de Descarga:</strong> Permite revisar muestras con marca de agua, elegir favoritas ❤️ y descargar JPG/.ZIP solo al liberar este segundo PIN.
                 </p>
               </div>
 
@@ -587,6 +764,41 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
           </section>
         )}
       </div>
+
+      {/* Screenshot Lightbox Modal */}
+      {zoomedShot && (
+        <div
+          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn"
+          onClick={() => setZoomedShot(null)}
+        >
+          <div
+            className="relative max-w-4xl w-full bg-[#121316] border border-white/15 rounded-3xl overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-4">
+              <div>
+                <h3 className="text-sm sm:text-base font-medium text-white">{zoomedShot.title}</h3>
+                <p className="text-xs text-zinc-400 mt-0.5">{zoomedShot.caption}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setZoomedShot(null)}
+                className="p-2 rounded-full bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white transition-colors"
+                aria-label="Cerrar captura"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="bg-black/60 p-4 flex items-center justify-center">
+              <img
+                src={zoomedShot.src}
+                alt={zoomedShot.title}
+                className="max-h-[75vh] w-auto object-contain rounded-xl bg-white"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

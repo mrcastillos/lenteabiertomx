@@ -105,7 +105,7 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'id', 'photographerId', 'title', 'slug', 'clientName', 'clientEmail', 'eventDate',
           'location', 'category', 'coverPhotoUrl', 'description', 'accessPin',
-          'downloadPin', 'watermark', 'photos', 'isPrivate', 'driveFolderId',
+          'downloadPin', 'watermark', 'photos', 'isPrivate', 'privateVisibility', 'driveFolderId',
           'createdAt', 'updatedAt', 'viewsCount', 'expiresAt', 'displayOrder'
         ]) &&
         data.keys().hasAll(['id', 'title', 'category', 'coverPhotoUrl']) &&
@@ -127,6 +127,7 @@ service cloud.firestore {
         isOptionalString(data, 'createdAt', 64) &&
         isOptionalString(data, 'updatedAt', 64) &&
         (!('isPrivate' in data) || data.isPrivate == null || data.isPrivate is bool) &&
+        (!('privateVisibility' in data) || data.privateVisibility == null || data.privateVisibility in ['slide', 'blurred', 'hidden']) &&
         (!('watermark' in data) || data.watermark == null || data.watermark is map) &&
         isOptionalList(data, 'photos', 2000) &&
         (!('viewsCount' in data) || data.viewsCount == null || (data.viewsCount is number && data.viewsCount >= 0)) &&
