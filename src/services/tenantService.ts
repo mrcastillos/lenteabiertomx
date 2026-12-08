@@ -1,5 +1,4 @@
 import { PhotographerTenant } from '../types';
-import { APPS_SCRIPT_DRIVE_API_URL } from './googleDrive';
 
 export const DEFAULT_TENANT_ID = 'lenteabiertomx';
 export const PLATFORM_INQUIRIES_TENANT_ID = '__platform__';
@@ -21,7 +20,7 @@ export const DEFAULT_PRIMARY_PHOTOGRAPHER: PhotographerTenant = {
   validFrom: '2025-01-01',
   validUntil: '',
   customDomain: '',
-  driveScriptUrl: APPS_SCRIPT_DRIVE_API_URL,
+  driveScriptUrl: '',
   driveApiKey: '',
   notes: 'Estudio fundador / portafolio principal',
   createdAt: '2025-01-01T00:00:00Z',

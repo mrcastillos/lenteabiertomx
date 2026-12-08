@@ -96,23 +96,32 @@ export async function listPhotosInDriveFolder(
       ? `https://lh3.googleusercontent.com/d/${file.id}=s800`
       : highResUrl;
 
-    const exifData = isVideo
-      ? undefined
-      : file.imageMediaMetadata
-      ? {
-          camera: file.imageMediaMetadata.cameraModel || 'Sony α Series',
-          lens: file.imageMediaMetadata.lens || 'Sony FE 35mm F1.4 GM',
-          aperture: file.imageMediaMetadata.aperture ? `f/${file.imageMediaMetadata.aperture}` : 'f/1.4',
-          shutterSpeed: file.imageMediaMetadata.exposureTime ? `${file.imageMediaMetadata.exposureTime}s` : '1/500s',
-          iso: file.imageMediaMetadata.isoSpeed ? `ISO ${file.imageMediaMetadata.isoSpeed}` : 'ISO 100',
-        }
-      : {
-          camera: 'Sony Alpha FX3',
-          lens: 'FE 50mm F1.2 GM',
-          aperture: 'f/1.8',
-          shutterSpeed: '1/800s',
-          iso: 'ISO 160',
-        };
+    const rawMake = String(file.imageMediaMetadata?.cameraMake || '').trim();
+    const rawModel = String(file.imageMediaMetadata?.cameraModel || '').trim();
+    const combinedCamera =
+      rawMake && rawModel
+        ? rawModel.toLowerCase().includes(rawMake.toLowerCase())
+          ? rawModel
+          : `${rawMake} ${rawModel}`
+        : rawModel || rawMake || undefined;
+    const rawExposure = file.imageMediaMetadata?.exposureTime;
+    const formattedShutter =
+      typeof rawExposure === 'number' && Number.isFinite(rawExposure)
+        ? `${Number(rawExposure.toFixed(4))}s`
+        : undefined;
+
+    const oauthExifCandidate =
+      !isVideo && file.imageMediaMetadata
+        ? {
+            ...(combinedCamera ? { camera: combinedCamera } : {}),
+            ...(file.imageMediaMetadata.lens ? { lens: String(file.imageMediaMetadata.lens).trim() } : {}),
+            ...(file.imageMediaMetadata.aperture ? { aperture: `f/${file.imageMediaMetadata.aperture}` } : {}),
+            ...(formattedShutter ? { shutterSpeed: formattedShutter } : {}),
+            ...(file.imageMediaMetadata.isoSpeed ? { iso: `ISO ${file.imageMediaMetadata.isoSpeed}` } : {}),
+          }
+        : undefined;
+    const exifData =
+      oauthExifCandidate && Object.keys(oauthExifCandidate).length > 0 ? oauthExifCandidate : undefined;
 
     const width = isVideo
       ? file.videoMediaMetadata?.width || 1920
@@ -220,17 +229,33 @@ export async function fetchPhotosViaDriveApiKey(
     const aspectRatio: 'square' | 'portrait' | 'landscape' =
       height > width * 1.1 ? 'portrait' : width > height * 1.1 ? 'landscape' : 'square';
 
-    const exifData =
+    const rawMake = String(file.imageMediaMetadata?.cameraMake || '').trim();
+    const rawModel = String(file.imageMediaMetadata?.cameraModel || '').trim();
+    const combinedCamera =
+      rawMake && rawModel
+        ? rawModel.toLowerCase().includes(rawMake.toLowerCase())
+          ? rawModel
+          : `${rawMake} ${rawModel}`
+        : rawModel || rawMake || undefined;
+    const rawExposure = file.imageMediaMetadata?.exposureTime;
+    const formattedShutter =
+      typeof rawExposure === 'number' && Number.isFinite(rawExposure)
+        ? `${Number(rawExposure.toFixed(4))}s`
+        : undefined;
+
+    const apiKeyExifCandidate =
       !isVideo && file.imageMediaMetadata
         ? {
-            camera: file.imageMediaMetadata.cameraModel || undefined,
-            lens: file.imageMediaMetadata.lens || undefined,
-            aperture: file.imageMediaMetadata.aperture ? `f/${file.imageMediaMetadata.aperture}` : undefined,
-            shutterSpeed: file.imageMediaMetadata.exposureTime
-              ? `${file.imageMediaMetadata.exposureTime}s`
-              : undefined,
-            iso: file.imageMediaMetadata.isoSpeed ? `ISO ${file.imageMediaMetadata.isoSpeed}` : undefined,
+            ...(combinedCamera ? { camera: combinedCamera } : {}),
+            ...(file.imageMediaMetadata.lens ? { lens: String(file.imageMediaMetadata.lens).trim() } : {}),
+            ...(file.imageMediaMetadata.aperture ? { aperture: `f/${file.imageMediaMetadata.aperture}` } : {}),
+            ...(formattedShutter ? { shutterSpeed: formattedShutter } : {}),
+            ...(file.imageMediaMetadata.isoSpeed ? { iso: `ISO ${file.imageMediaMetadata.isoSpeed}` } : {}),
           }
+        : undefined;
+    const exifData =
+      apiKeyExifCandidate && Object.keys(apiKeyExifCandidate).length > 0
+        ? apiKeyExifCandidate
         : undefined;
 
     return {
@@ -267,6 +292,21 @@ export async function fetchPhotosFromScriptApi(
   const allowDefault = options?.allowDefaultScript !== false;
 
   const effectiveScriptUrl = customScriptUrl || (allowDefault && !customApiKey ? APPS_SCRIPT_DRIVE_API_URL : '');
+
+  // Prefer official Google Drive API v3 whenever an API Key is available for a specific folder:
+  // unlike Apps Script, Drive API v3 fetches real EXIF metadata (camera, lens, aperture, shutter, ISO) and paginates large folders.
+  if (customApiKey && cleanFolderId && cleanFolderId !== 'root') {
+    try {
+      const apiKeyPhotos = await fetchPhotosViaDriveApiKey(cleanFolderId, customApiKey, brandName);
+      if (apiKeyPhotos.length > 0 || !effectiveScriptUrl) {
+        return apiKeyPhotos;
+      }
+    } catch (apiKeyErr) {
+      if (!effectiveScriptUrl) {
+        throw apiKeyErr;
+      }
+    }
+  }
 
   if (effectiveScriptUrl) {
     try {

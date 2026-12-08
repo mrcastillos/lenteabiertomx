@@ -39,7 +39,6 @@ import {
   getSiteConfigFromCloud,
   savePhotographerWithResources,
 } from '../services/firestoreSync';
-import { APPS_SCRIPT_DRIVE_API_URL } from '../services/googleDrive';
 import { emitCloudStatus, formatFirestoreErrorReason } from '../services/cloudFeedback';
 import { resizeImageToDataUrl, compressDataUrlIfOversized } from '../utils/imageCompressor';
 
@@ -114,7 +113,6 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
     validUntil: addDaysToIso(getTodayIsoCdmx(), 30),
     customDomain: '',
     driveApiKey: '',
-    driveScriptUrl: '',
     notes: '',
   });
 
@@ -147,7 +145,6 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
       validUntil: addDaysToIso(today, 30),
       customDomain: '',
       driveApiKey: '',
-      driveScriptUrl: '',
       notes: prefillRequest.notes || '',
     });
     setIsFormOpen(true);
@@ -177,7 +174,6 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
       validUntil: addDaysToIso(today, 30),
       customDomain: '',
       driveApiKey: '',
-      driveScriptUrl: '',
       notes: '',
     });
     setIsFormOpen(true);
@@ -206,7 +202,6 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
       validUntil: p.validUntil || '',
       customDomain: p.customDomain || '',
       driveApiKey: p.driveApiKey || '',
-      driveScriptUrl: p.driveScriptUrl || '',
       notes: p.notes || '',
     });
     setIsFormOpen(true);
@@ -307,9 +302,7 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
         validUntil: form.validUntil.trim(),
         customDomain: form.customDomain.trim(),
         driveApiKey: form.driveApiKey.trim(),
-        driveScriptUrl:
-          form.driveScriptUrl.trim() ||
-          (targetId === DEFAULT_TENANT_ID ? APPS_SCRIPT_DRIVE_API_URL : ''),
+        driveScriptUrl: '',
         notes: form.notes.trim(),
         createdAt: existing?.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -517,7 +510,6 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
             const localOrPublicUrl = getTenantPublicUrl(p);
             const productionUrl = `${PLATFORM_BASE_URL}/${p.slug}`;
             const hasDriveKey = Boolean(p.driveApiKey?.trim());
-            const hasScriptUrl = Boolean(p.driveScriptUrl?.trim());
             const waDisplay = p.whatsapp || p.phone || 'Sin WhatsApp';
 
             return (
@@ -598,14 +590,7 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
 
                       <span className="flex items-center gap-1.5">
                         <FolderSync className="w-3.5 h-3.5 text-zinc-500" />
-                        Drive:{' '}
-                        {hasDriveKey && hasScriptUrl
-                          ? 'API Key + Script'
-                          : hasDriveKey
-                          ? 'API Key Propia'
-                          : hasScriptUrl
-                          ? 'Apps Script'
-                          : 'Pendiente'}
+                        Drive: {hasDriveKey ? 'API Key Configurada' : 'Pendiente'}
                       </span>
                     </div>
 
@@ -1199,33 +1184,18 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
               <div className="p-4 rounded-2xl bg-black/35 border border-white/5 space-y-3">
                 <span className="text-[11px] font-mono uppercase text-amber-300 flex items-center gap-1.5">
                   <FolderSync className="w-3.5 h-3.5" />
-                  <span>Google Drive del Fotógrafo (API Key o Apps Script)</span>
+                  <span>Google Drive del Fotógrafo (API Key v3)</span>
                 </span>
 
                 <div>
                   <label className="block text-[10px] uppercase font-mono text-zinc-400 mb-1">
-                    Google Drive API Key (para leer carpetas compartidas con enlace)
+                    Google Drive API Key (opcional — el fotógrafo también puede ingresarla al entrar)
                   </label>
                   <input
                     type="text"
                     value={form.driveApiKey}
                     onChange={(e) => setForm((prev) => ({ ...prev, driveApiKey: e.target.value }))}
                     placeholder="AIzaSy..."
-                    className="w-full bg-[#181a1f] border border-zinc-700 focus:border-amber-500 rounded-xl px-3.5 py-2 text-xs text-white font-mono focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[10px] uppercase font-mono text-zinc-400 mb-1">
-                    URL de Google Apps Script Web App (opcional / alternativo)
-                  </label>
-                  <input
-                    type="url"
-                    value={form.driveScriptUrl}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, driveScriptUrl: e.target.value }))
-                    }
-                    placeholder="https://script.google.com/macros/s/.../exec"
                     className="w-full bg-[#181a1f] border border-zinc-700 focus:border-amber-500 rounded-xl px-3.5 py-2 text-xs text-white font-mono focus:outline-none"
                   />
                 </div>

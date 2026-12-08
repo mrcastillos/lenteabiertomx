@@ -72,7 +72,7 @@ Para acompañar a cada fotógrafo que contrata su espacio sin saturar la interfa
 - **Pestaña Integrada en el Backend (`Manual`):** Cada fotógrafo autenticado también tiene acceso permanente al manual dentro de su propio panel administrativo (y en la Consola Master).
 - **Contenido Práctico Paso a Paso con Capturas Ampliables:**
   1. Guía visual en **4 pasos claros** con enlace directo a `https://console.cloud.google.com/apis/credentials`, advertencia explícita para ignorar el aviso azul de Gemini/Cuentas de servicio, selección de `Google Drive API`, restricción por `Sitios web` (botón **Listo → Crear**) y copiado de clave `AIzaSy...`.
-  2. Cómo compartir carpetas en Drive e importar cientos de fotos con un clic (o usar Apps Script).
+  2. Cómo compartir carpetas en Drive e importar cientos de fotos y metadatos EXIF con un clic.
   3. Uso completo de los **3 modos de galerías privadas** (`slide`, `blurred`, `hidden`), marcas de agua (`WatermarkCanvas`), PIN de apertura/descarga, vigencias, CMS visual, temas de temporada, favoritos y exportación de Portafolio PDF.
 
 ---
@@ -122,7 +122,7 @@ Toda la plataforma opera en tiempo real con **Firebase Authentication** y **Clou
 5. **Campanita de Notificaciones Sincronizada en la Nube:** Agrupa descargas, favoritos y cotizaciones con estado de lectura persistido entre dispositivos.
 6. **Enlaces Directos Compartibles (`?galeria=...&foto=...`):** Desbloqueo automático por PIN al abrir enlaces privados y deshabilitación automática de descargas al vencer la vigencia de la galería.
 7. **Motor de Marcas de Agua (`WatermarkCanvas`) & Anticopia:** 8 estilos/posiciones, 5 tamaños (`XS`–`XL`), color y opacidad en vivo, más bloqueo preventivo de clic derecho y arrastre.
-8. **Sincronización con Google Drive:** Compatible con **Drive API Key v3**, **Apps Script** y OAuth opcional.
+8. **Sincronización con Google Drive:** Compatible con **Drive API Key v3** (con lectura automática de metadatos EXIF) y OAuth opcional.
 9. **CMS Completo, Instagram Oficial & Temas de Temporada:** Presets instantáneos (Oscuro Editorial, Blanco Galería, Navidad, Halloween, San Valentín, Primavera), iconos vectoriales temáticos y sonido opcional de obturador mecánico en el footer.
 
 ---
@@ -172,7 +172,7 @@ studiophoto/
     │   ├── cloudFeedback.ts            # Emisor global de alertas de nube
     │   ├── firebase.ts                 # Firebase App, Firestore y Google Auth (login seguro + Drive OAuth opcional)
     │   ├── firestoreSync.ts            # Sincronización multi-tenant + registro sin PII en studioActivity
-    │   ├── googleDrive.ts              # Lector Drive API Key v3 / Apps Script / OAuth
+    │   ├── googleDrive.ts              # Lector Drive API Key v3 (con EXIF real) y OAuth opcional
     │   ├── platformPricingService.ts   # Cálculo dinámico de precios, ahorros y vigencia de promociones
     │   ├── portfolioPdfGenerator.ts    # Generador PDF determinista (jsPDF + QRCode)
     │   ├── storage.ts                  # Caché local aislada por estudio y cola de reintentos

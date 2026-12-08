@@ -366,7 +366,7 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                       Conexión con Google Drive
                     </h3>
                     <p className="text-xs text-zinc-400 font-light leading-relaxed">
-                      Usa tu propia API Key de Google Drive o Apps Script para importar carpetas completas y actualizarlas al instante.
+                      Usa tu propia API Key de Google Drive para importar carpetas completas con metadatos EXIF y actualizarlas al instante.
                     </p>
                   </div>
 

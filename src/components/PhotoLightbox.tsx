@@ -488,12 +488,18 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
                 </div>
 
                 {/* Camera & EXIF specs - ONLY rendered if genuine camera metadata exists on photo */}
-                {currentPhoto.exif?.camera && (
+                {(currentPhoto.exif?.camera ||
+                  currentPhoto.exif?.lens ||
+                  currentPhoto.exif?.aperture ||
+                  currentPhoto.exif?.shutterSpeed ||
+                  currentPhoto.exif?.iso) && (
                   <div className="pt-2 border-t border-white/5 space-y-2.5">
-                    <div className="flex items-center gap-2 text-zinc-300">
-                      <Camera className="w-3.5 h-3.5 text-amber-400" />
-                      <span>{currentPhoto.exif.camera}</span>
-                    </div>
+                    {currentPhoto.exif.camera && (
+                      <div className="flex items-center gap-2 text-zinc-300">
+                        <Camera className="w-3.5 h-3.5 text-amber-400" />
+                        <span>{currentPhoto.exif.camera}</span>
+                      </div>
+                    )}
                     {currentPhoto.exif.lens && (
                       <div className="flex items-center gap-2 text-zinc-300">
                         <Layers className="w-3.5 h-3.5 text-amber-400" />

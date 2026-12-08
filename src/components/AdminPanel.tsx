@@ -72,7 +72,6 @@ import { WatermarkCanvas } from './WatermarkCanvas';
 import {
   fetchPhotosFromScriptApi,
   extractFolderId,
-  APPS_SCRIPT_DRIVE_API_URL,
   listDriveFolders,
   listPhotosInDriveFolder,
   isVideoMedia,
@@ -397,14 +396,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   });
 
   // Google Drive Sync state
-  const [driveFolderInput, setDriveFolderInput] = useState(
-    !activeTenant || activeTenant.id === DEFAULT_TENANT_ID || activeTenant.driveScriptUrl ? 'root' : ''
-  );
+  const [driveFolderInput, setDriveFolderInput] = useState('');
   const [tenantDriveApiKey, setTenantDriveApiKey] = useState(activeTenant?.driveApiKey || '');
-  const [tenantDriveScriptUrl, setTenantDriveScriptUrl] = useState(
-    activeTenant?.driveScriptUrl ||
-      (!activeTenant || activeTenant.id === DEFAULT_TENANT_ID ? APPS_SCRIPT_DRIVE_API_URL : '')
-  );
   const [isSavingTenantDrive, setIsSavingTenantDrive] = useState(false);
   const [dismissedApiKeyPrompt, setDismissedApiKeyPrompt] = useState(false);
   const [onboardingApiKeyInput, setOnboardingApiKeyInput] = useState(activeTenant?.driveApiKey || '');
@@ -422,23 +415,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   useEffect(() => {
     setTenantDriveApiKey(activeTenant?.driveApiKey || '');
     setOnboardingApiKeyInput(activeTenant?.driveApiKey || '');
-    setTenantDriveScriptUrl(
-      activeTenant?.driveScriptUrl ||
-        (!activeTenant || activeTenant.id === DEFAULT_TENANT_ID ? APPS_SCRIPT_DRIVE_API_URL : '')
-    );
-  }, [activeTenant?.id, activeTenant?.driveApiKey, activeTenant?.driveScriptUrl]);
+  }, [activeTenant?.id, activeTenant?.driveApiKey]);
 
   useEffect(() => {
     setDismissedApiKeyPrompt(false);
     setOnboardingApiKeyError(null);
   }, [activeTenant?.id]);
 
-  const hasConfiguredDriveConnection = Boolean(
-    activeTenant &&
-      ((activeTenant.driveApiKey || '').trim() ||
-        (activeTenant.driveScriptUrl || '').trim() ||
-        activeTenant.id === DEFAULT_TENANT_ID)
-  );
+  const hasConfiguredDriveConnection = Boolean(activeTenant && (activeTenant.driveApiKey || '').trim());
   const needsGoogleDriveApiKey = Boolean(activeTenant && !hasConfiguredDriveConnection);
   const isOnboardingApiKeyModalOpen =
     needsGoogleDriveApiKey && !dismissedApiKeyPrompt && activeTab !== 'manual';
@@ -508,10 +492,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     try {
       const currentBrand = cmsContent.general?.brandName || activeTenant?.brandName || 'Lente Abierto MX';
       let fetchedPhotos = await fetchPhotosFromScriptApi(cleanFolderId, {
-        scriptUrl: tenantDriveScriptUrl || activeTenant?.driveScriptUrl,
         apiKey: tenantDriveApiKey || activeTenant?.driveApiKey,
         brandName: currentBrand,
-        allowDefaultScript: !activeTenant || activeTenant.id === DEFAULT_TENANT_ID,
+        allowDefaultScript: false,
       });
       if (fetchedPhotos.length === 0) {
         const oauthToken = driveAccessToken || (await getAccessToken());
@@ -544,7 +527,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             url: remote.url,
             thumbnailUrl: remote.thumbnailUrl || prev.thumbnailUrl,
             driveFileId: remote.driveFileId || prev.driveFileId,
+            width: remote.width || prev.width,
+            height: remote.height || prev.height,
             aspectRatio: remote.aspectRatio || prev.aspectRatio,
+            exif: remote.exif ?? prev.exif,
             mediaType: remote.mediaType || prev.mediaType,
             videoPreviewUrl: remote.videoPreviewUrl ?? prev.videoPreviewUrl,
           };
@@ -715,12 +701,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       await savePhotographerToCloud({
         ...activeTenant,
         driveApiKey: tenantDriveApiKey.trim(),
-        driveScriptUrl: tenantDriveScriptUrl.trim(),
+        driveScriptUrl: '',
       });
       emitCloudStatus({
         type: 'success',
-        title: 'Integración Google Drive guardada',
-        message: 'La API Key / URL de Google Drive de este estudio se sincronizó en Firestore.',
+        title: 'Google Drive API Key guardada',
+        message: 'La API Key de Google Drive de este estudio se sincronizó en Firestore.',
       });
     } catch (err) {
       emitCloudStatus({
@@ -791,6 +777,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       await savePhotographerToCloud({
         ...activeTenant,
         driveApiKey: trimmedKey,
+        driveScriptUrl: '',
       });
       setTenantDriveApiKey(trimmedKey);
       setDismissedApiKeyPrompt(false);
@@ -813,7 +800,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
-  // Sync from photographer's Google Apps Script or Google Drive API Key
+  // Sync from photographer's Google Drive API Key (v3)
   const handleFetchDriveFromScript = async () => {
     setIsSyncingDrive(true);
     setDriveSyncError(null);
@@ -822,10 +809,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     try {
       const currentBrand = cmsContent.general?.brandName || activeTenant?.brandName || 'Lente Abierto MX';
       const photos = await fetchPhotosFromScriptApi(driveFolderInput, {
-        scriptUrl: tenantDriveScriptUrl || activeTenant?.driveScriptUrl,
         apiKey: tenantDriveApiKey || activeTenant?.driveApiKey,
         brandName: currentBrand,
-        allowDefaultScript: !activeTenant || activeTenant.id === DEFAULT_TENANT_ID,
+        allowDefaultScript: false,
       });
       if (photos.length === 0) {
         setDriveSyncError(
@@ -2029,16 +2015,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
             </div>
 
-            {/* Per-Photographer Google Drive API Key / Apps Script Config */}
+            {/* Per-Photographer Google Drive API Key Config */}
             <div className="p-4 sm:p-5 rounded-2xl bg-black/40 border border-white/10 text-xs text-zinc-400 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <span className="text-[10px] text-amber-400 font-mono uppercase tracking-wider block">
-                    Credenciales Google Drive de este Estudio ({activeTenant?.brandName || 'Principal'})
+                    API Key de Google Drive de este Estudio ({activeTenant?.brandName || 'Principal'})
                   </span>
                   <p className="text-[11px] text-zinc-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span>
-                      Usa tu propia <strong>Google Drive API Key</strong> (para carpetas compartidas con enlace) o tu URL de Google Apps Script.
+                      Pega tu propia <strong>Google Drive API Key (v3)</strong> para importar carpetas compartidas con enlace y leer sus metadatos EXIF reales.
                     </span>
                     <a
                       href="https://console.cloud.google.com/apis/credentials"
@@ -2058,51 +2044,40 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     onClick={handleSaveTenantDriveConfig}
                     className="px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[11px] font-mono uppercase tracking-wider shrink-0 disabled:opacity-50"
                   >
-                    {isSavingTenantDrive ? 'Guardando...' : 'Guardar Clave Drive'}
+                    {isSavingTenantDrive ? 'Guardando...' : 'Guardar API Key'}
                   </button>
                 )}
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[10px] font-mono uppercase text-zinc-500 mb-1">
-                    Google Drive API Key (v3)
-                  </label>
-                  <input
-                    type="text"
-                    value={tenantDriveApiKey}
-                    onChange={(e) => setTenantDriveApiKey(e.target.value)}
-                    placeholder="AIzaSy... (recomendado para nuevos fotógrafos)"
-                    className="w-full bg-[#181a1f] border border-zinc-800 focus:border-amber-500 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-mono uppercase text-zinc-500 mb-1">
-                    URL Google Apps Script Web App (opcional)
-                  </label>
-                  <input
-                    type="url"
-                    value={tenantDriveScriptUrl}
-                    onChange={(e) => setTenantDriveScriptUrl(e.target.value)}
-                    placeholder="https://script.google.com/macros/s/.../exec"
-                    className="w-full bg-[#181a1f] border border-zinc-800 focus:border-amber-500 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none"
-                  />
-                </div>
+              <div>
+                <label className="block text-[10px] font-mono uppercase text-zinc-500 mb-1">
+                  Google Drive API Key (v3)
+                </label>
+                <input
+                  type="text"
+                  value={tenantDriveApiKey}
+                  onChange={(e) => setTenantDriveApiKey(e.target.value)}
+                  placeholder="AIzaSy..."
+                  className="w-full bg-[#181a1f] border border-zinc-800 focus:border-amber-500 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none"
+                />
               </div>
+              <p className="text-[11px] text-zinc-500 font-light">
+                💡 Si acabas de guardar o cambiar tu API Key y tenías colecciones antiguas sin ficha técnica (cámara/lente/ISO), ve a <strong className="text-zinc-300">Colecciones</strong> y presiona <strong className="text-amber-300">Actualizar desde Drive</strong> en cada una.
+              </p>
             </div>
 
             {/* Folder ID input & Fetch */}
             <div className="space-y-4">
               <div>
                 <label className="block text-[11px] uppercase tracking-wider text-zinc-400 mb-2 font-mono">
-                  ID de Carpeta o Enlace de Google Drive
+                  Enlace o ID de Carpeta de Google Drive
                 </label>
                 <div className="flex flex-col sm:flex-row gap-3">
                   <input
                     type="text"
                     value={driveFolderInput}
                     onChange={(e) => setDriveFolderInput(e.target.value)}
-                    placeholder="Ej. root, ó 18Fi-iTjoSRHzOSj7l5AJ0J3O8pywImbY, ó enlace completo de carpeta"
+                    placeholder="Ej. https://drive.google.com/drive/folders/18Fi-iTjoSRHzOSj7l5AJ0J3O8pywImbY ó ID de carpeta"
                     className="flex-1 bg-[#181a1f] border border-zinc-800 rounded-xl px-4 py-3 text-xs text-white focus:outline-none focus:border-amber-500 font-mono"
                   />
                   <button
@@ -2120,7 +2095,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     <strong className="text-amber-300">Importante antes de escanear:</strong> En Google Drive haz clic derecho sobre tu carpeta → <strong>Compartir</strong> → cambia Acceso general a <strong className="text-white">"Cualquier persona con el enlace" (Lector)</strong>.
                   </p>
                   <p className="text-zinc-300">
-                    Puedes pegar el <strong>enlace completo</strong> de la carpeta (ej. <span className="font-mono text-zinc-200">https://drive.google.com/drive/folders/...</span>) o solo su <strong>ID</strong>; el sistema lo extrae automáticamente. Si usas Apps Script propio, también puedes escribir <span className="font-mono text-zinc-200">root</span>.
+                    Puedes pegar el <strong>enlace completo</strong> de la carpeta (ej. <span className="font-mono text-zinc-200">https://drive.google.com/drive/folders/...</span>) o solo su <strong>ID</strong>; el sistema lo extrae automáticamente.
                   </p>
                 </div>
               </div>
