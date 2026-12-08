@@ -16,11 +16,12 @@ import {
   ArrowUpDown,
   Shuffle,
   Play,
+  ShieldCheck,
 } from 'lucide-react';
 import { Photo, Gallery, PhotoSortOrder } from '../types';
 import { WatermarkCanvas } from './WatermarkCanvas';
 import { downloadSingleCleanPhoto } from '../services/zipDownloader';
-import { getDriveVideoPreviewUrl, isVideoMedia } from '../services/googleDrive';
+import { formatShutterSpeed, getDriveVideoPreviewUrl, isVideoMedia } from '../services/googleDrive';
 import { getAccessToken } from '../services/firebase';
 import {
   getClientSessionInfo,
@@ -71,6 +72,8 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [isCaptureShielded, setIsCaptureShielded] = useState(false);
+  const [isTabHidden, setIsTabHidden] = useState(false);
 
   const currentPhoto = photos[currentIndex];
   const isCurrentVideo = isVideoMedia(currentPhoto);
@@ -120,11 +123,41 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
     }
   }, [currentIndex, photos.length, onNavigate]);
 
-  // Keyboard navigation
+  // Keyboard navigation + anti-capture shortcuts & tab-background privacy veil
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setIsCaptureShielded(false);
+      setIsTabHidden(false);
+      return;
+    }
+
+    let shieldTimer: number | null = null;
+    const triggerCaptureShield = () => {
+      setIsCaptureShielded(true);
+      try {
+        navigator.clipboard?.writeText(
+          'Contenido protegido por derechos de autor · Descarga autorizada únicamente mediante PIN.'
+        );
+      } catch {}
+      if (shieldTimer) window.clearTimeout(shieldTimer);
+      shieldTimer = window.setTimeout(() => setIsCaptureShielded(false), 1800);
+    };
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      const lower = (e.key || '').toLowerCase();
+      const isCmdOrCtrl = e.ctrlKey || e.metaKey;
+
+      if (
+        e.key === 'PrintScreen' ||
+        e.code === 'PrintScreen' ||
+        (isCmdOrCtrl && (lower === 'p' || lower === 's')) ||
+        (isCmdOrCtrl && e.shiftKey && (lower === 's' || lower === '3' || lower === '4' || lower === '5'))
+      ) {
+        e.preventDefault();
+        triggerCaptureShield();
+        return;
+      }
+
       if (e.key === 'ArrowLeft') {
         handlePrev();
       } else if (e.key === 'ArrowRight') {
@@ -136,8 +169,17 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    const handleVisibilityChange = () => {
+      setIsTabHidden(document.hidden);
+    };
+
+    window.addEventListener('keydown', handleKeyDown, { capture: true });
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      if (shieldTimer) window.clearTimeout(shieldTimer);
+      window.removeEventListener('keydown', handleKeyDown, { capture: true });
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [isOpen, handleNext, handlePrev, onClose]);
 
   // Prevent scroll when lightbox open
@@ -408,11 +450,28 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
                 alt={currentPhoto.title}
                 draggable={false}
                 onContextMenu={(e) => e.preventDefault()}
-                className="max-h-[73vh] sm:max-h-[75vh] max-w-[92vw] object-contain select-none shadow-2xl rounded-sm protected-photo"
+                className={`max-h-[73vh] sm:max-h-[75vh] max-w-[92vw] object-contain select-none shadow-2xl rounded-sm protected-photo transition-all duration-200 ${
+                  isCaptureShielded || isTabHidden ? 'blur-2xl opacity-15 scale-95' : ''
+                }`}
               />
 
               {/* Watermark overlay (only visible in viewer, never on downloaded file!) */}
               <WatermarkCanvas watermark={gallery.watermark} seed={currentPhoto.id} />
+
+              {/* Privacy veil on PrintScreen / Save / Tab hide */}
+              {(isCaptureShielded || isTabHidden) && (
+                <div className="absolute inset-0 z-30 flex items-center justify-center p-4 pointer-events-none">
+                  <div className="px-4 py-3 rounded-2xl bg-black/85 border border-amber-500/40 backdrop-blur-md text-center shadow-2xl max-w-xs">
+                    <ShieldCheck className="w-6 h-6 text-amber-400 mx-auto mb-1.5" />
+                    <p className="text-xs font-medium text-white">
+                      Captura protegida por derechos de autor
+                    </p>
+                    <p className="text-[11px] text-zinc-400 mt-0.5">
+                      Descarga la versión original autorizada con tu PIN.
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {/* Invisible Anti-Drag & Right-Click Interceptor Layer */}
               <div
@@ -517,7 +576,7 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
                         {currentPhoto.exif.shutterSpeed && (
                           <div>
                             <span className="text-[9px] text-zinc-500 block">VELOCIDAD</span>
-                            {currentPhoto.exif.shutterSpeed}
+                            {formatShutterSpeed(currentPhoto.exif.shutterSpeed) || currentPhoto.exif.shutterSpeed}
                           </div>
                         )}
                         {currentPhoto.exif.iso && (

@@ -9,6 +9,38 @@ export function isVideoMedia(
   return /\.(mp4|mov|webm|m4v)(\?.*)?$/i.test(item.url || '');
 }
 
+export function formatShutterSpeed(raw?: number | string | null): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    if (trimmed.includes('/')) {
+      return trimmed.endsWith('s') ? trimmed : `${trimmed}s`;
+    }
+    const parsed = parseFloat(trimmed.replace(/s$/i, ''));
+    if (!Number.isFinite(parsed) || parsed <= 0) return trimmed;
+    return formatShutterSpeed(parsed);
+  }
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return undefined;
+
+  if (raw >= 1) {
+    return Math.abs(raw - Math.round(raw)) < 0.05
+      ? `${Math.round(raw)}s`
+      : `${Number(raw.toFixed(1))}s`;
+  }
+
+  const inverse = 1 / raw;
+  const denom = Math.round(inverse);
+  if (
+    denom >= 2 &&
+    Math.abs(inverse - denom) <= Math.max(0.05, denom * 0.03) &&
+    !(raw >= 0.4 && Math.abs(inverse - denom) > 0.05)
+  ) {
+    return `1/${denom}s`;
+  }
+  return `${Number(raw.toFixed(1))}s`;
+}
+
 export function getDriveVideoPreviewUrl(
   item?: Pick<Photo, 'videoPreviewUrl' | 'driveFileId' | 'id' | 'url'> | null
 ): string | null {
@@ -104,11 +136,7 @@ export async function listPhotosInDriveFolder(
           ? rawModel
           : `${rawMake} ${rawModel}`
         : rawModel || rawMake || undefined;
-    const rawExposure = file.imageMediaMetadata?.exposureTime;
-    const formattedShutter =
-      typeof rawExposure === 'number' && Number.isFinite(rawExposure)
-        ? `${Number(rawExposure.toFixed(4))}s`
-        : undefined;
+    const formattedShutter = formatShutterSpeed(file.imageMediaMetadata?.exposureTime);
 
     const oauthExifCandidate =
       !isVideo && file.imageMediaMetadata
@@ -237,11 +265,7 @@ export async function fetchPhotosViaDriveApiKey(
           ? rawModel
           : `${rawMake} ${rawModel}`
         : rawModel || rawMake || undefined;
-    const rawExposure = file.imageMediaMetadata?.exposureTime;
-    const formattedShutter =
-      typeof rawExposure === 'number' && Number.isFinite(rawExposure)
-        ? `${Number(rawExposure.toFixed(4))}s`
-        : undefined;
+    const formattedShutter = formatShutterSpeed(file.imageMediaMetadata?.exposureTime);
 
     const apiKeyExifCandidate =
       !isVideo && file.imageMediaMetadata
