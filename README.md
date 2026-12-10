@@ -7,9 +7,9 @@
 [![Firebase Auth & Firestore](https://img.shields.io/badge/Firebase-Auth_%26_Firestore-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)](https://firebase.google.com/)
 [![Instagram](https://img.shields.io/badge/@lente.abierto.mx-E4405F?style=for-the-badge&logo=instagram&logoColor=white)](https://instagram.com/lente.abierto.mx)
 
-**Tu propio estudio fotográfico profesional en la nube, listo para entregar galerías con marca de agua, cobrar por tu trabajo y enamorar a cada cliente.**
+**Tu propio estudio fotográfico profesional en la nube, listo para exhibir tu portafolio, presentar sesiones en modo cine o TV, proteger tu copyright y entregar galerías privadas con descarga controlada.**
 
-**[StudioPhoto](https://studiophotomx.vercel.app)** nació como la plataforma editorial de **Lente Abierto MX** (`@lente.abierto.mx`, dirigida por **Martín Castillo**) y evolucionó en una arquitectura **SaaS Multi-Fotógrafo** donde cada estudio obtiene su propia URL limpia (`studiophotomx.vercel.app/<tu-estudio>` o dominio personalizado), sincronización en tiempo real en **Cloud Firestore**, acceso seguro con **Google / Firebase Auth**, importación directa desde **Google Drive**, **Portafolio PDF con QR sin IA**, **Boletín SMTP automático de actividad**, y un **CMS completo** personalizable desde el navegador.
+**[StudioPhoto](https://studiophotomx.vercel.app)** nació como la plataforma editorial de **Lente Abierto MX** (`@lente.abierto.mx`, dirigida por **Martín Castillo**) y evolucionó en una arquitectura **SaaS Multi-Fotógrafo** donde cada estudio obtiene su propia URL limpia (`studiophotomx.vercel.app/<tu-estudio>` o dominio personalizado), sincronización en tiempo real en **Cloud Firestore**, acceso administrativo exclusivo con **Google Auth**, conexión directa a **Google Drive (API Key v3 con EXIF real)**, **Visor HD con Modo Presentación / Cine para TV**, **Escudo Anticopia multicapa**, **Portafolio PDF con QR sin IA**, **Boletín E-Card SMTP automático** y un **CMS visual completo** editable desde el navegador.
 
 🌐 **Plataforma & Planes de Lanzamiento (50% OFF):** [https://studiophotomx.vercel.app](https://studiophotomx.vercel.app)  
 📸 **Estudio Fundador en Vivo:** [https://studiophotomx.vercel.app/lenteabiertomx](https://studiophotomx.vercel.app/lenteabiertomx)  
@@ -19,29 +19,53 @@
 
 ## 📑 Tabla de Contenidos
 
-1. [¿Por qué contratar tu espacio en StudioPhoto?](#-por-qué-contratar-tu-espacio-en-studiophoto)
-2. [Planes Flexibles, Promoción de Lanzamiento & Gestión Dinámica](#-planes-flexibles-promoción-de-lanzamiento--gestión-dinámica)
-3. [Manual Privado del Fotógrafo & Guía de API Key](#-manual-privado-del-fotógrafo--guía-de-api-key)
-4. [Boletín Automático por Espacio vía SMTP (Mañana, Tarde y Noche)](#-boletín-automático-por-espacio-vía-smtp-mañana-tarde-y-noche)
-5. [Arquitectura de Base de Datos, Firebase Auth & Protección Anti-Spam](#-arquitectura-de-base-de-datos-firebase-auth--protección-anti-spam)
-6. [Todas las Funcionalidades del Estudio](#-todas-las-funcionalidades-del-estudio)
-7. [Estructura del Proyecto](#-estructura-del-proyecto)
-8. [Stack Tecnológico](#-stack-tecnológico)
-9. [Variables de Entorno, Despliegue en Vercel & Desarrollo Local](#-variables-de-entorno-despliegue-en-vercel--despliegue-local)
-10. [Contacto & Autor](#-contacto--autor)
+1. [¿Qué diferencia a StudioPhoto de otras plataformas?](#-qué-diferencia-a-studiophoto-de-otras-plataformas)
+2. [¿Por qué contratar tu espacio en StudioPhoto?](#-por-qué-contratar-tu-espacio-en-studiophoto)
+3. [Planes Flexibles, Promoción de Lanzamiento & Gestión Dinámica](#-planes-flexibles-promoción-de-lanzamiento--gestión-dinámica)
+4. [Visor Editorial, Modo Presentación, TV Cast & Escudo Anticopia](#-visor-editorial-modo-presentación-tv-cast--escudo-anticopia)
+5. [Manual Privado del Fotógrafo & Guía Ilustrada de API Key](#-manual-privado-del-fotógrafo--guía-ilustrada-de-api-key)
+6. [Boletín Automático E-Card vía SMTP (Mañana, Tarde y Noche)](#-boletín-automático-e-card-vía-smtp-mañana-tarde-y-noche)
+7. [Arquitectura de Base de Datos, Firebase Auth & Hardening](#-arquitectura-de-base-de-datos-firebase-auth--hardening)
+8. [Todas las Funcionalidades del Estudio](#-todas-las-funcionalidades-del-estudio)
+9. [Estructura del Proyecto](#-estructura-del-proyecto)
+10. [Stack Tecnológico](#-stack-tecnológico)
+11. [Variables de Entorno, Despliegue en Vercel & Desarrollo Local](#-variables-de-entorno-despliegue-en-vercel--desarrollo-local)
+12. [Contacto & Autor](#-contacto--autor)
+
+---
+
+## 🏆 ¿Qué diferencia a StudioPhoto de otras plataformas?
+
+La mayoría de los estudios fotográficos terminan eligiendo entre dos extremos incómodos: pagar **mensualidades altas en dólares** por almacenamiento limitado en plataformas en inglés, o mandar **enlaces fríos de Google Drive** sin marca, sin protección y sin experiencia para el cliente. **StudioPhoto combina lo mejor de ambos mundos**:
+
+| Capacidad | StudioPhoto | Plataformas Tradicionales (Pixieset / Pic-Time) | Enlaces Genéricos de Google Drive |
+| :--- | :---: | :---: | :---: |
+| **Almacenamiento propio sin pagar TB extra** | ✅ **Tu propio Google Drive (API Key v3)** | ❌ Planes topados por GB/TB en USD | ⚠️ Sin diseño ni marca profesional |
+| **Comisiones por venta o entrega** | ✅ **0% comisiones** | ⚠️ Comisiones o planes caros | ✅ Gratis pero sin flujo comercial |
+| **Galerías privadas visibles como portafolio** | ✅ **Slide de 5 fotos aleatorias / Difuminada / Oculta** | ❌ Ocultas o solo portada estática | ❌ No existe portafolio |
+| **Recuperación directa de PIN por WhatsApp** | ✅ **1 clic al WhatsApp del estudio** | ❌ Formularios genéricos por correo | ❌ Inexistente |
+| **Modo Presentación & Cine compatible con TV (Cast)** | ✅ **3s / 5s / 8s + ocultamiento de controles + marca de agua** | ⚠️ Básico y sin protección activa | ❌ Visor simple sin presentación |
+| **Ficha Técnica EXIF real en fracción (`1/250s`)** | ✅ **Cámara, lente, `f/`, `ISO` y fracción exacta** | ⚠️ Parcial | ❌ Solo propiedades ocultas |
+| **Marca de Agua dinámica + Escudo Anti-Captura** | ✅ **Canvas 8 posiciones + velo anti-PrintScreen/Print** | ⚠️ Marca fija básica | ❌ Cualquiera descarga o captura |
+| **Lista de Favoritos compatible con Lightroom** | ✅ **1 clic copia nombres para filtro de Lightroom** | ✅ En planes de pago | ❌ Manual archivo por archivo |
+| **Portafolio PDF con código QR sin depender de IA** | ✅ **Generación instantánea 100% determinista** | ❌ No incluido | ❌ Inexistente |
+| **Boletín E-Card automático (Mañana/Tarde/Noche)** | ✅ **Solo envía cuando hay actividad real** | ❌ Correos individuales o spam | ❌ Sin notificaciones de cliente |
+| **Idioma, soporte y cobro en MXN** | ✅ **100% Español Editorial · Planes en MXN** | ❌ Interfaz/soporte centrado en inglés | ⚠️ Genérico |
+
+### Ventajas clave frente a la competencia
+1. **Tus colecciones privadas siguen vendiendo por ti:** En otras plataformas, si marcas todas tus bodas o XV años como privadas, tu página de *Colecciones* queda vacía. StudioPhoto permite mostrarlas como un **slide automático de 5 fotos aleatorias** o con **portada difuminada** y candado: tus nuevos prospectos ven tu nivel real de trabajo, pero nadie entra sin PIN.
+2. **Presenta tus sesiones en sala o televisión en grande:** Puedes proyectar cualquier galería desde tu laptop, tablet o celular hacia una Smart TV con **Chrome Cast, AirPlay o Smart View** usando el **Modo Presentación + Modo Cine** — la interfaz desaparece tras 3.2 s y conserva la marca de agua protectora mientras disfrutan las fotos en familia.
+3. **Cero fricción operativa:** Cada fotógrafo maneja únicamente **una Google Drive API Key v3** (sin scripts intermedios complejos), su propio número de **WhatsApp**, su **correo Gmail titular** para acceso administrativo seguro y su **correo de reportes E-Card**.
 
 ---
 
 ## 🎯 ¿Por qué contratar tu espacio en StudioPhoto?
 
-La mayoría de los fotógrafos pagan suscripciones costosas en inglés o entregan enlaces genéricos de Drive donde sus fotos pierden prestigio y control. **StudioPhoto** reúne todo tu flujo comercial y de entrega en un solo espacio bajo tu propia marca:
-
 - **URL Independiente o Dominio Propio:** Tu marca en `studiophotomx.vercel.app/tu-estudio` (o tu propio dominio) con logotipo, favicon, colores, biografía, equipo técnico y paquetes editables al instante.
-- **Cero Costos de Almacenamiento en Fotos Pesadas:** Importa y re-sincroniza carpetas completas directamente desde tu **Google Drive** en un clic (`🔄 Actualizar desde Drive`), conservando los originales en tu nube y mostrando galerías rápidas y protegidas.
-- **Galerías Privadas Visibles sin Exponer el Contenido:** Elige si tus colecciones privadas se exhiben en *Colecciones* como un **Slide aleatorio de 5 fotos** con candado, con **Portada difuminada** o **Ocultas** solo en Portal Clientes. Al hacer clic, se exige el PIN e incluye solicitud directa por WhatsApp al fotógrafo titular.
+- **Importación Directa de Fotos y Video desde Google Drive:** Sincroniza y actualiza carpetas completas en un clic (`🔄 Actualizar desde Drive`), leyendo dimensiones, miniaturas HD, reproducción de video en visor y **metadatos EXIF reales**.
 - **Entrega Privada con Doble PIN y Vigencia:** PIN de apertura para colecciones confidenciales, PIN independiente para descargas `.JPG` / `.ZIP` en máxima resolución y fecha de expiración automática.
-- **Control Total de Clientes (Leads, Descargas y Favoritos):** Cada descarga y fotografía marcada como favorita ❤️ queda auditada con nombre, correo y teléfono verificado a 10 dígitos, lista para exportar a CSV o copiar para **Adobe Lightroom**.
-- **Portafolio Editorial en PDF con QR en Segundos:** Genera un PDF profesional listo para enviar a novios, marcas o wedding planners sin depender de herramientas externas de IA.
+- **Control Total de Clientes (Leads, Descargas y Favoritos):** Cada descarga y fotografía marcada como favorita ❤️ queda auditada con nombre, correo y teléfono verificado a **10 dígitos**, lista para exportar a CSV o copiar como filtro directo para **Adobe Lightroom**.
+- **Portafolio Editorial en PDF con QR en Segundos:** Genera un PDF profesional (Oscuro Editorial o Claro Imprimible) listo para enviar a novios, marcas o wedding planners sin depender de herramientas externas de IA.
 
 ---
 
@@ -64,20 +88,44 @@ El Super Administrador no necesita editar código ni volver a desplegar para aju
 
 ---
 
-## 📖 Manual Privado del Fotógrafo & Guía de API Key
+## 🎬 Visor Editorial, Modo Presentación, TV Cast & Escudo Anticopia
 
-Para acompañar a cada fotógrafo que contrata su espacio sin saturar la interfaz pública de sus clientes:
+El componente `PhotoLightbox.tsx` junto con `WatermarkCanvas.tsx` e `index.css` convierten la revisión de fotos en una experiencia de cine protegida:
 
-- **Ruta Directa Compartible (`/manual`):** Página editorial privada oculta de la barra de navegación y del buscador público (`studiophotomx.vercel.app/manual`), diseñada para enviarse únicamente por WhatsApp o correo a nuevos estudios contratados.
-- **Pestaña Integrada en el Backend (`Manual`):** Cada fotógrafo autenticado también tiene acceso permanente al manual dentro de su propio panel administrativo (y en la Consola Master).
-- **Contenido Práctico Paso a Paso con Capturas Ampliables:**
-  1. Guía visual en **4 pasos claros** con enlace directo a `https://console.cloud.google.com/apis/credentials`, advertencia explícita para ignorar el aviso azul de Gemini/Cuentas de servicio, selección de `Google Drive API`, restricción por `Sitios web` (botón **Listo → Crear**) y copiado de clave `AIzaSy...`.
-  2. Cómo compartir carpetas en Drive e importar cientos de fotos y metadatos EXIF con un clic.
-  3. Uso completo de los **3 modos de galerías privadas** (`slide`, `blurred`, `hidden`), marcas de agua (`WatermarkCanvas`), PIN de apertura/descarga, vigencias, CMS visual, temas de temporada, favoritos y exportación de Portafolio PDF.
+### 1. Modo Presentación & Transmisión a TV (Cast)
+- **Botón `Presentar` / `Pausar` + Barra Espaciadora:** Inicia o detiene el pase automático de diapositivas con indicador visual y **barra de progreso dorada** superior sincronizada con cada foto.
+- **Selector de Ritmo (`3s` · `5s` · `8s`):** Alterna en un clic la duración por fotografía.
+- **Precarga Inteligente & Seguimiento:** Precarga en segundo plano la siguiente fotografía para evitar parpadeos y centra automáticamente la miniatura activa en la tira inferior.
+- **Modo Cine (Inmersivo):** Tras **3.2 segundos** sin actividad, oculta la barra superior, flechas y miniaturas; basta mover el ratón o tocar la pantalla para recuperarlos al instante.
+- **Pausa Segura Automática:** Se pausa automáticamente al abrir la **Ficha Técnica**, iniciar una descarga, cambiar de pestaña o llegar a un video integrado de Drive.
+- **Compatible con TV (`Cast` / `AirPlay` / `Smart View`):** Diseñado para enviarse desde **Google Chrome → Transmitir pestaña**, **AirPlay** o proyección inalámbrica Android directamente a cualquier pantalla o Smart TV **conservando la marca de agua y el bloqueo por PIN**.
+
+### 2. Ficha Técnica EXIF Real en Formato Fotográfico
+- Al sincronizar desde **Google Drive API Key v3**, StudioPhoto extrae cámara (`make + model`), lente, apertura (`f/4.5`), sensibilidad (`ISO 100`) y **velocidad de obturación convertida automáticamente a fracción exacta** (ej. `0.004s` → **`1/250s`**).
+
+### 3. Escudo Multicapa Anti-Captura, Copyright & Anti-Impresión
+- **Marca de Agua Canvas en Tiempo Real:** Renderizado no removible por CSS tradicional, configurable en **8 posiciones/estilos** (esquinas, centro, mosaico diagonal, pie editorial), **5 tamaños (`XS`–`XL`)**, color y opacidad en vivo.
+- **Bloqueo de Clic Derecho, Arrastre y Selección:** Clases `.protected-photo` (`-webkit-user-drag: none`, `user-select: none`) y prevención de menú contextual sobre las obras.
+- **Protección de Impresión y "Guardar como PDF" (`@media print`):** Oculta automáticamente las fotografías al intentar imprimir la página y muestra un aviso legal de derechos de autor.
+- **Velo Anti-Captura por Teclado y Cambio de App:** Intercepta combinaciones como `ImprPant` (`PrintScreen`), `Ctrl/Cmd + P`, `Ctrl/Cmd + S` y `Cmd/Ctrl + Shift + S / 3 / 4 / 5` activando durante **1.8 s** un escudo difuminado de privacidad (y reemplazando el portapapeles de texto con el aviso de copyright), además de difuminar automáticamente la obra cuando la pestaña o app pasa a segundo plano (`visibilitychange`).
+- **Original Limpio Solo Bajo PIN:** Únicamente quien valida teléfono a 10 dígitos y el **PIN de descarga** recibe la imagen original sin marcas de agua vía `/api/download` o empaquetado `.ZIP`.
 
 ---
 
-## 📬 Boletín Automático por Espacio vía SMTP (Mañana, Tarde y Noche)
+## 📖 Manual Privado del Fotógrafo & Guía Ilustrada de API Key
+
+Para acompañar a cada fotógrafo que contrata su espacio sin saturar la interfaz pública de sus clientes:
+
+- **Ruta Directa Compartible (`/manual`):** Página editorial privada oculta de la barra de navegación y del buscador público (`studiophotomx.vercel.app/manual`), diseñada para enviarse por WhatsApp o correo a nuevos estudios.
+- **Pestaña Integrada en el Backend (`Manual`):** Cada fotógrafo autenticado también tiene acceso permanente al manual dentro de su propio panel administrativo (y en la Consola Master).
+- **Contenido Práctico Paso a Paso con Capturas Ampliables:**
+  1. **Guía visual en 4 pasos con capturas ampliables (lightbox propio):** Incluye enlace directo a `https://console.cloud.google.com/apis/credentials`, advertencia clara para **ignorar el aviso azul de Gemini / Cuentas de servicio**, selección de **Google Drive API**, restricción por **Sitios web** (recordando presionar **Listo** antes de **Crear**) y copiado de clave `AIzaSy...`.
+  2. **Sincronización de Carpetas y Metadatos EXIF:** Cómo compartir carpetas en Drive en modo público de solo lectura y actualizar fotos o videos con un clic.
+  3. **Guía Operativa Completa:** Los **3 modos de galerías privadas** (`slide`, `blurred`, `hidden`), configuración de marcas de agua (`WatermarkCanvas`), PIN de apertura/descarga, vigencias, CMS visual, temas de temporada, favoritos y exportación de Portafolio PDF.
+
+---
+
+## 📬 Boletín Automático E-Card vía SMTP (Mañana, Tarde y Noche)
 
 Implementado 100% en servidor (`/api/newsletter-digest.ts` + Vercel Cron Jobs) en formato **E-Card editorial** sin saturar la bandeja del fotógrafo:
 
@@ -86,18 +134,18 @@ Implementado 100% en servidor (`/api/newsletter-digest.ts` + Vercel Cron Jobs) e
   - **Tarde (`14:00` h):** Agrupa la actividad desde las 09:00 h.
   - **Noche (`20:00` h):** Agrupa la actividad desde las 14:00 h.
 - **Boletín E-Card Solo con Colecciones Activas:** Muestra miniaturas y E-cards **únicamente de las colecciones que tuvieron movimientos reales en el bloque**, separando claramente las **novedades del bloque** (`+N en bloque`) del **acumulado histórico** (`Total: X`) en KPIs de Favoritos, Descargas, Vistas y Contactos.
-- **Respeto Estricto a Horarios de Descanso (`22:00 – 08:59` h):** Bloqueo automático nocturno en el servidor; cualquier movimiento nocturno se incluye limpiamente en el boletín de las 09:00 h.
+- **Respeto Estricto a Horarios de Descanso (`22:00 – 08:59` h):** Bloqueo automático nocturno en el servidor; cualquier movimiento nocturno se entrega limpiamente en el boletín de las 09:00 h.
 - **Cero Exposición de Datos Personales:** El boletín consulta métricas sin PII (`studioActivity`) y resúmenes visuales de galerías, enviando el enlace seguro para revisar el detalle completo dentro del panel autenticado.
 
 ---
 
-## 🛡️ Arquitectura de Base de Datos, Firebase Auth & Protección Anti-Spam
+## 🛡️ Arquitectura de Base de Datos, Firebase Auth & Hardening
 
 Toda la plataforma opera en tiempo real con **Firebase Authentication** y **Cloud Firestore** (`onSnapshot` + cola de reintentos `flushPendingCloudLogs`), blindada bajo reglas estrictas:
 
 | Colección Firestore | Función & Aislamiento |
 | :--- | :--- |
-| `photographers` | Directorio maestro por estudio (`slug`, dominio personalizado, `validFrom`/`validUntil`, `active`, credenciales Drive, `email` Gmail titular y `reportEmail`). Solo el Super Admin crea/borra; cada dueño entra con Google Auth y edita únicamente su perfil operativo. |
+| `photographers` | Directorio maestro por estudio (`slug`, dominio personalizado, `validFrom`/`validUntil`, `active`, `driveApiKey`, `email` Gmail titular y `reportEmail`). Solo el Super Admin crea/borra; cada dueño entra con Google Auth y edita únicamente su perfil operativo. |
 | `galleries` | Colecciones aisladas por `photographerId`, orden manual (`displayOrder`), visibilidad privada (`privateVisibility`: `'slide' \| 'blurred' \| 'hidden'`), marca de agua, PINs, `viewsCount` (+1 acotado) y `expiresAt`. |
 | `siteConfig` | CMS independiente por estudio (`main` para fundador, `<photographerId>` para tenants y `platform_pricing` para precios/descuentos globales). |
 | `inquiries` | Cotizaciones por estudio y leads de contratación (`__platform__`). Lectura exclusiva del estudio propietario o Super Admin. |
@@ -117,12 +165,12 @@ Toda la plataforma opera en tiempo real con **Firebase Authentication** y **Clou
 
 1. **Navegación Editorial & Historial Nativo (`pushState` / `popstate`):** Inicio directo en Biografía, navegación sincronizada con el botón *Atrás* en móviles y escritorio sin saturar el historial en el visor Lightbox.
 2. **Exhibición Segura de Galerías Privadas (`slide` / `blurred` / `hidden`):** Presume sesiones privadas con un slide automático de **5 fotos aleatorias** (o portada difuminada) protegidas por PIN de acceso y botón directo de **solicitud de PIN por WhatsApp** al fotógrafo titular.
-3. **Galerías Editoriales Íntegras (`object-contain`):** Portadas sin recortes sobre halo ambiental difuminado, clicables en alta resolución, orden manual de galerías y 5 modos rápidos de ordenamiento de fotos.
-4. **Exportador de Portafolio PDF (Sin IA, con QR):** Tema Oscuro Editorial o Claro Imprimible, fecha viva, selección de colecciones, tarifas editables y código QR escaneable.
-5. **Campanita de Notificaciones Sincronizada en la Nube:** Agrupa descargas, favoritos y cotizaciones con estado de lectura persistido entre dispositivos.
-6. **Enlaces Directos Compartibles (`?galeria=...&foto=...`):** Desbloqueo automático por PIN al abrir enlaces privados y deshabilitación automática de descargas al vencer la vigencia de la galería.
-7. **Motor de Marcas de Agua (`WatermarkCanvas`) & Anticopia:** 8 estilos/posiciones, 5 tamaños (`XS`–`XL`), color y opacidad en vivo, más bloqueo preventivo de clic derecho y arrastre.
-8. **Sincronización con Google Drive:** Compatible con **Drive API Key v3** (con lectura automática de metadatos EXIF) y OAuth opcional.
+3. **Visor HD con Presentación, TV Cast & Escudo Anticopia:** Pase automático (`3s/5s/8s`), modo cine con ocultamiento de controles, precarga de siguiente foto, protección `@media print`, velo anti-captura y soporte para video desde Drive.
+4. **Galerías Editoriales Íntegras (`object-contain`):** Portadas sin recortes sobre halo ambiental difuminado, clicables en alta resolución, orden manual de galerías y 5 modos rápidos de ordenamiento de fotos (`Original`, `Más recientes`, `Más antiguas`, `Nombre A–Z`, `Aleatorio`).
+5. **Exportador de Portafolio PDF (Sin IA, con QR):** Tema Oscuro Editorial o Claro Imprimible, fecha viva, selección de colecciones, tarifas editables y código QR escaneable.
+6. **Campanita de Notificaciones Sincronizada en la Nube:** Agrupa descargas, favoritos y cotizaciones con estado de lectura persistido entre dispositivos.
+7. **Enlaces Directos Compartibles (`?galeria=...&foto=...`):** Desbloqueo automático por PIN al abrir enlaces privados y deshabilitación automática de descargas al vencer la vigencia de la galería.
+8. **Sincronización Exclusiva con Google Drive API Key v3:** Configuración simplificada con una sola clave por estudio (más OAuth opcional), importación por carpeta y lectura automática de **EXIF real con velocidad en fracción (`1/250s`)**.
 9. **CMS Completo, Instagram Oficial & Temas de Temporada:** Presets instantáneos (Oscuro Editorial, Blanco Galería, Navidad, Halloween, San Valentín, Primavera), iconos vectoriales temáticos y sonido opcional de obturador mecánico en el footer.
 
 ---
@@ -134,7 +182,7 @@ studiophoto/
 ├── api/
 │   ├── download.ts                     # Proxy serverless seguro para descarga .JPG sin CORS (anti-SSRF)
 │   └── newsletter-digest.ts            # Boletín E-Card SMTP por estudio (3 horarios, descanso y solo colecciones activas)
-├── public/assets/aistudio/             # Capturas oficiales de guía rápida del Manual de API Key (depuradas)
+├── public/assets/aistudio/             # Capturas oficiales de guía rápida del Manual de API Key
 ├── firebase-applet-config.json         # Configuración del proyecto Firebase / Firestore
 ├── firebase-blueprint.json             # Esquema estructural sincronizado de colecciones Firestore
 ├── firestore.rules                     # Reglas hardened con Google Auth exclusivo, privateVisibility y anti-spam
@@ -144,7 +192,7 @@ studiophoto/
     ├── components/
     │   ├── AdminAuthModal.tsx          # Inicio de sesión administrativo exclusivo con Google Auth
     │   ├── AdminNotificationBell.tsx   # Campanita de alertas en tiempo real sincronizada en Firestore
-    │   ├── AdminPanel.tsx              # Backend completo por estudio (Galerías, Drive, CMS, Temas, Manual, Auditoría)
+    │   ├── AdminPanel.tsx              # Backend completo por estudio (Galerías, Drive API Key, CMS, Temas, Manual, Auditoría)
     │   ├── AuthModal.tsx               # Acceso y registro básico para clientes
     │   ├── BiographyPage.tsx           # Portada editorial de estudio (Biografía, Principios, Equipo Técnico)
     │   ├── ClientPortalPage.tsx        # Portal privado por PIN de apertura (protegido contra adivinación parcial)
@@ -157,8 +205,8 @@ studiophoto/
     │   ├── GalleryView.tsx             # Vista editorial, ordenamiento rápido, favoritos y descarga .ZIP/.JPG
     │   ├── InstagramFeed.tsx           # Carrusel oficial de publicaciones de Instagram
     │   ├── Navbar.tsx                  # Barra de navegación editorial responsiva
-    │   ├── PhotoLightbox.tsx           # Visor HD con zoom, EXIF, favoritos y enlace directo por foto
-    │   ├── PhotographerManager.tsx     # Gestión de fotógrafos, correo Gmail titular, rutas, vigencias y Drive keys
+    │   ├── PhotoLightbox.tsx           # Visor HD, Modo Presentación (3s/5s/8s), Cine/TV Cast, EXIF fraccionario y Escudo Anticopia
+    │   ├── PhotographerManager.tsx     # Gestión de fotógrafos, correo Gmail titular, rutas, vigencias y Drive API Key
     │   ├── PhotographerManualPage.tsx  # Manual del Fotógrafo (/manual) + guía ilustrada en 4 pasos para API Key
     │   ├── PinModal.tsx                # Validación de PIN de descarga, WhatsApp y registro en Firestore
     │   ├── PlatformPricingManager.tsx  # Editor en vivo de precios, vigencias y descuentos por lanzamiento
@@ -172,7 +220,7 @@ studiophoto/
     │   ├── cloudFeedback.ts            # Emisor global de alertas de nube
     │   ├── firebase.ts                 # Firebase App, Firestore y Google Auth (login seguro + Drive OAuth opcional)
     │   ├── firestoreSync.ts            # Sincronización multi-tenant + registro sin PII en studioActivity
-    │   ├── googleDrive.ts              # Lector Drive API Key v3 (con EXIF real) y OAuth opcional
+    │   ├── googleDrive.ts              # Lector Drive API Key v3 (EXIF real, velocidad en fracción y video) + OAuth opcional
     │   ├── platformPricingService.ts   # Cálculo dinámico de precios, ahorros y vigencia de promociones
     │   ├── portfolioPdfGenerator.ts    # Generador PDF determinista (jsPDF + QRCode)
     │   ├── storage.ts                  # Caché local aislada por estudio y cola de reintentos
@@ -184,6 +232,7 @@ studiophoto/
     │   ├── shutterSound.ts             # Síntesis local Web Audio API de disparo de obturador
     │   └── themePresets.ts             # Paletas de temporada y contraste dinámico
     ├── types/index.ts                  # Tipado estricto TypeScript
+    ├── index.css                       # Estilos globales, temas dinámicos, @media print anticopia y animaciones de presentación
     ├── App.tsx                         # Router principal con carga diferida (React.lazy) para paneles admin
     └── main.tsx                        # Punto de entrada React 19
 ```

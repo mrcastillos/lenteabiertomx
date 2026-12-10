@@ -184,3 +184,19 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #3f444e;
 }
+
+@keyframes lightboxSlideProgress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.animate-slide-progress {
+  transform-origin: left center;
+  animation-name: lightboxSlideProgress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}

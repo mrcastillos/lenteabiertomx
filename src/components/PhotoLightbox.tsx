@@ -16,6 +16,7 @@ import {
   ArrowUpDown,
   Shuffle,
   Play,
+  Pause,
   ShieldCheck,
 } from 'lucide-react';
 import { Photo, Gallery, PhotoSortOrder } from '../types';
@@ -74,6 +75,10 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
   const [isDownloading, setIsDownloading] = useState(false);
   const [isCaptureShielded, setIsCaptureShielded] = useState(false);
   const [isTabHidden, setIsTabHidden] = useState(false);
+  const [isSlideshowPlaying, setIsSlideshowPlaying] = useState(false);
+  const [slideshowSeconds, setSlideshowSeconds] = useState<3 | 5 | 8>(5);
+  const [isControlsIdle, setIsControlsIdle] = useState(false);
+  const activeThumbRef = React.useRef<HTMLButtonElement | null>(null);
 
   const currentPhoto = photos[currentIndex];
   const isCurrentVideo = isVideoMedia(currentPhoto);
@@ -158,6 +163,15 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
         return;
       }
 
+      if (e.key === ' ' || e.code === 'Space') {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag !== 'SELECT' && tag !== 'INPUT' && tag !== 'TEXTAREA' && photos.length > 1) {
+          e.preventDefault();
+          setIsSlideshowPlaying((prev) => (isCurrentVideo ? false : !prev));
+          return;
+        }
+      }
+
       if (e.key === 'ArrowLeft') {
         handlePrev();
       } else if (e.key === 'ArrowRight') {
@@ -180,17 +194,83 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
       window.removeEventListener('keydown', handleKeyDown, { capture: true });
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [isOpen, handleNext, handlePrev, onClose]);
+  }, [isOpen, handleNext, handlePrev, onClose, photos.length, isCurrentVideo]);
 
-  // Prevent scroll when lightbox open
+  // Preload next slide image so slideshow transitions are instant
+  useEffect(() => {
+    if (!isOpen || photos.length <= 1) return;
+    const nextPhoto = photos[(currentIndex + 1) % photos.length];
+    if (nextPhoto && !isVideoMedia(nextPhoto) && nextPhoto.url) {
+      const preloadImg = new Image();
+      preloadImg.src = nextPhoto.url;
+    }
+  }, [isOpen, currentIndex, photos]);
+
+  // Reset slideshow when closing or switching to a video slide
+  useEffect(() => {
+    if (!isOpen || photos.length <= 1) {
+      setIsSlideshowPlaying(false);
+      setIsControlsIdle(false);
+      return;
+    }
+    if (isCurrentVideo && isSlideshowPlaying) {
+      setIsSlideshowPlaying(false);
+    }
+  }, [isOpen, photos.length, isCurrentVideo, isSlideshowPlaying]);
+
+  const isSlideshowActivelyTicking =
+    isOpen &&
+    isSlideshowPlaying &&
+    photos.length > 1 &&
+    !showInfo &&
+    !isDownloading &&
+    !isTabHidden &&
+    !isCaptureShielded &&
+    !isCurrentVideo;
+
+  // Auto-advance timer for Presentación mode
+  useEffect(() => {
+    if (!isSlideshowActivelyTicking) return;
+    const timer = window.setTimeout(() => {
+      handleNext();
+    }, slideshowSeconds * 1000);
+    return () => window.clearTimeout(timer);
+  }, [isSlideshowActivelyTicking, slideshowSeconds, currentIndex, handleNext]);
+
+  // Cinema idle fade while playing presentation (wakes immediately on pointer/touch)
+  useEffect(() => {
+    if (!isSlideshowPlaying || !isOpen || showInfo || isCaptureShielded) {
+      setIsControlsIdle(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setIsControlsIdle(true), 3200);
+    return () => window.clearTimeout(timer);
+  }, [isSlideshowPlaying, isOpen, showInfo, isCaptureShielded, currentIndex]);
+
+  // Keep active thumbnail visible in bottom strip
+  useEffect(() => {
+    if (!isOpen) return;
+    activeThumbRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      inline: 'center',
+      block: 'nearest',
+    });
+  }, [isOpen, currentIndex]);
+
+  // Prevent scroll when lightbox open & keep fullscreen button icon in sync
   useEffect(() => {
     if (isOpen) {
       document.body.style.overflow = 'hidden';
     } else {
       document.body.style.overflow = '';
     }
+    const handleFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
     return () => {
       document.body.style.overflow = '';
+      document.removeEventListener('fullscreenchange', handleFsChange);
     };
   }, [isOpen]);
 
@@ -248,13 +328,31 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
     setTimeout(() => setCopiedLink(false), 2500);
   };
 
+  const cycleSlideshowSpeed = () => {
+    setSlideshowSeconds((prev) => (prev === 5 ? 8 : prev === 8 ? 3 : 5));
+  };
+
+  const wakeCinemaControls = () => {
+    if (isControlsIdle) {
+      setIsControlsIdle(false);
+    }
+  };
+
+  const hideCinemaChrome = isSlideshowPlaying && isControlsIdle && !showInfo && !isCaptureShielded;
+
   return (
     <div
       className="fixed inset-0 z-50 flex flex-col bg-[#08090a] text-zinc-100 select-none"
       onContextMenu={(e) => e.preventDefault()}
+      onMouseMove={wakeCinemaControls}
+      onTouchStart={wakeCinemaControls}
     >
       {/* Top Bar */}
-      <header className="h-16 px-4 sm:px-6 flex items-center justify-between border-b border-white/5 bg-black/60 backdrop-blur-md z-30">
+      <header
+        className={`relative h-16 px-4 sm:px-6 flex items-center justify-between border-b border-white/5 bg-black/60 backdrop-blur-md z-30 transition-opacity duration-500 ${
+          hideCinemaChrome ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        }`}
+      >
         <div className="flex items-center gap-3">
           <span className="font-editorial text-lg tracking-[0.15em] text-zinc-300 hidden sm:inline">
             {gallery.title}
@@ -384,6 +482,55 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
             </button>
           )}
 
+          {/* Slideshow / Presentación toggle + speed selector */}
+          {photos.length > 1 && (
+            <div
+              className={`inline-flex items-center rounded-full border transition-all ${
+                isSlideshowPlaying
+                  ? 'bg-amber-500/20 border-amber-500/45 text-amber-300'
+                  : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10'
+              }`}
+            >
+              <button
+                type="button"
+                disabled={isCurrentVideo}
+                onClick={() => setIsSlideshowPlaying((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium tracking-wide disabled:opacity-40 disabled:cursor-not-allowed"
+                title={
+                  isCurrentVideo
+                    ? 'Pausado durante videos'
+                    : isSlideshowPlaying
+                    ? 'Pausar presentación (Espacio)'
+                    : 'Iniciar presentación automática (Espacio)'
+                }
+                aria-label={isSlideshowPlaying ? 'Pausar presentación' : 'Iniciar presentación'}
+              >
+                {isSlideshowPlaying ? (
+                  <>
+                    <Pause className="w-3.5 h-3.5 fill-current" />
+                    <span className="hidden md:inline">Pausar</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3.5 h-3.5 text-amber-400 fill-current" />
+                    <span className="hidden md:inline">Presentar</span>
+                  </>
+                )}
+              </button>
+              {isSlideshowPlaying && (
+                <button
+                  type="button"
+                  onClick={cycleSlideshowSpeed}
+                  className="pr-2.5 pl-1.5 py-1.5 border-l border-amber-500/30 text-[10px] font-mono font-semibold text-amber-200 hover:text-white transition-colors"
+                  title="Cambiar velocidad de cambio (3s / 5s / 8s)"
+                  aria-label="Cambiar velocidad de presentación"
+                >
+                  {slideshowSeconds}s
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Close */}
           <button
             onClick={onClose}
@@ -393,6 +540,15 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
             <X className="w-6 h-6" />
           </button>
         </div>
+
+        {/* Subtle golden slideshow progress hairline */}
+        {isSlideshowActivelyTicking && (
+          <div
+            key={`${currentIndex}-${slideshowSeconds}`}
+            className="absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-amber-500 via-amber-300 to-amber-500 animate-slide-progress pointer-events-none"
+            style={{ animationDuration: `${slideshowSeconds}s` }}
+          />
+        )}
       </header>
 
       {/* Main Photo View Area */}
@@ -402,7 +558,9 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
           <>
             <button
               onClick={handlePrev}
-              className="absolute left-3 sm:left-6 z-30 p-3 rounded-full bg-black/40 hover:bg-black/80 text-white/80 hover:text-white backdrop-blur-sm border border-white/10 transition-all hover:scale-105"
+              className={`absolute left-3 sm:left-6 z-30 p-3 rounded-full bg-black/40 hover:bg-black/80 text-white/80 hover:text-white backdrop-blur-sm border border-white/10 transition-all hover:scale-105 ${
+                hideCinemaChrome ? 'opacity-0 pointer-events-none' : 'opacity-100'
+              }`}
               aria-label="Foto anterior"
             >
               <ChevronLeft className="w-6 h-6" />
@@ -410,7 +568,9 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
 
             <button
               onClick={handleNext}
-              className="absolute right-3 sm:right-6 z-30 p-3 rounded-full bg-black/40 hover:bg-black/80 text-white/80 hover:text-white backdrop-blur-sm border border-white/10 transition-all hover:scale-105"
+              className={`absolute right-3 sm:right-6 z-30 p-3 rounded-full bg-black/40 hover:bg-black/80 text-white/80 hover:text-white backdrop-blur-sm border border-white/10 transition-all hover:scale-105 ${
+                hideCinemaChrome ? 'opacity-0 pointer-events-none' : 'opacity-100'
+              }`}
               aria-label="Foto siguiente"
             >
               <ChevronRight className="w-6 h-6" />
@@ -486,7 +646,9 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
         {/* Discrete Centered Photo Name Below Image */}
         {currentPhoto.title && (
           <p
-            className="mt-2.5 sm:mt-3 px-4 max-w-[88vw] sm:max-w-2xl text-center text-[11px] sm:text-xs text-zinc-400/85 font-light tracking-[0.06em] truncate select-text"
+            className={`mt-2.5 sm:mt-3 px-4 max-w-[88vw] sm:max-w-2xl text-center text-[11px] sm:text-xs text-zinc-400/85 font-light tracking-[0.06em] truncate select-text transition-opacity duration-500 ${
+              hideCinemaChrome ? 'opacity-0 pointer-events-none' : 'opacity-100'
+            }`}
             title={currentPhoto.title}
           >
             {currentPhoto.title}
@@ -613,12 +775,17 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
       </div>
 
       {/* Bottom Thumbnail Filmstrip */}
-      <footer className="h-20 px-4 bg-black/70 backdrop-blur-md border-t border-white/5 flex items-center justify-center overflow-x-auto gap-2.5 py-2">
+      <footer
+        className={`h-20 px-4 bg-black/70 backdrop-blur-md border-t border-white/5 flex items-center justify-center overflow-x-auto gap-2.5 py-2 transition-opacity duration-500 ${
+          hideCinemaChrome ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        }`}
+      >
         {photos.map((p, idx) => {
           const thumbIsVideo = isVideoMedia(p);
           return (
             <button
               key={p.id}
+              ref={idx === currentIndex ? activeThumbRef : null}
               onClick={() => onNavigate(idx)}
               className={`relative flex-shrink-0 h-14 w-20 rounded-md overflow-hidden transition-all ${
                 idx === currentIndex
