@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
 import { Lock, ArrowRight, ShieldCheck, Heart, MessageCircle } from 'lucide-react';
 import { Gallery } from '../types';
-import { setGalleryPinVerifiedInSession, setClientSessionInfo, getClientSessionInfo } from '../services/storage';
+import {
+  setGalleryAccessVerifiedInSession,
+  setGalleryPinVerifiedInSession,
+  setClientSessionInfo,
+  getClientSessionInfo,
+} from '../services/storage';
+import { normalizePinForCompare } from '../utils/pinGenerator';
 import { ThemedCameraIcon } from './ThemedCameraIcon';
 
 interface ClientPortalPageProps {
@@ -37,17 +43,15 @@ export const ClientPortalPage: React.FC<ClientPortalPageProps> = ({
       return;
     }
 
-    // Match gallery strictly by accessPin, downloadPin, exact clientEmail (if no accessPin), or exact slug/id (if no accessPin)
+    // Match gallery strictly by accessPin when configured; only legacy galleries without accessPin fall back to downloadPin/email/slug/id
+    const normalizedPin = normalizePinForCompare(cleanPin);
     const lowerClean = cleanPin.toLowerCase();
     const match = galleries.find((g) => {
       if (g.accessPin && g.accessPin.trim()) {
-        return (
-          g.accessPin.trim().toLowerCase() === lowerClean ||
-          Boolean(g.downloadPin && g.downloadPin.trim().toLowerCase() === lowerClean)
-        );
+        return normalizePinForCompare(g.accessPin) === normalizedPin;
       }
       return (
-        Boolean(g.downloadPin && g.downloadPin.trim().toLowerCase() === lowerClean) ||
+        Boolean(g.downloadPin && normalizePinForCompare(g.downloadPin) === normalizedPin) ||
         Boolean(g.clientEmail && g.clientEmail.trim().toLowerCase() === lowerClean) ||
         g.slug.toLowerCase() === lowerClean ||
         g.id.toLowerCase() === lowerClean
@@ -56,7 +60,14 @@ export const ClientPortalPage: React.FC<ClientPortalPageProps> = ({
 
     if (match) {
       setError(false);
-      setGalleryPinVerifiedInSession(match.id);
+      setGalleryAccessVerifiedInSession(match.id);
+      if (
+        (!match.accessPin || !match.accessPin.trim()) &&
+        match.downloadPin &&
+        normalizePinForCompare(match.downloadPin) === normalizedPin
+      ) {
+        setGalleryPinVerifiedInSession(match.id);
+      }
       if (match.clientEmail && !getClientSessionInfo()) {
         setClientSessionInfo({
           name: match.clientName || 'Cliente',
@@ -67,7 +78,7 @@ export const ClientPortalPage: React.FC<ClientPortalPageProps> = ({
     } else {
       setError(true);
       setErrorMessage(
-        `Clave no encontrada o incorrecta. Recuerda que la clave te fue enviada de forma privada por ${brandName}.`
+        `Clave de apertura no encontrada o incorrecta. Verifica el código enviado por ${brandName} (es distinto al PIN de descarga).`
       );
     }
   };
@@ -105,13 +116,16 @@ export const ClientPortalPage: React.FC<ClientPortalPageProps> = ({
             <input
               type="text"
               autoFocus
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
               value={pinInput}
               onChange={(e) => {
                 setPinInput(e.target.value);
                 if (error) setError(false);
               }}
-              placeholder="Ingresa tu clave privada"
-              className={`w-full bg-[#181a1f] border text-center text-lg tracking-[0.25em] text-white py-3.5 px-4 rounded-xl focus:outline-none transition-all ${
+              placeholder="Ej. K7M4P9"
+              className={`w-full bg-[#181a1f] border text-center font-mono uppercase text-lg tracking-[0.25em] text-white py-3.5 px-4 rounded-xl focus:outline-none transition-all ${
                 error
                   ? 'border-red-500/80 bg-red-950/20'
                   : 'border-zinc-700 focus:border-amber-500/80 focus:ring-2 focus:ring-amber-500/20'

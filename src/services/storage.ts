@@ -1144,6 +1144,22 @@ export function setClientSessionInfo(info: { name: string; email: string; phone?
   }
 }
 
+export function isGalleryAccessVerifiedInSession(galleryId: string): boolean {
+  try {
+    return sessionStorage.getItem(`lente_abierto_access_verified_${galleryId}`) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setGalleryAccessVerifiedInSession(galleryId: string): void {
+  try {
+    sessionStorage.setItem(`lente_abierto_access_verified_${galleryId}`, 'true');
+  } catch (e) {
+    console.error('Error setting gallery access verified in session', e);
+  }
+}
+
 export function isGalleryPinVerifiedInSession(galleryId: string): boolean {
   try {
     return sessionStorage.getItem(`lente_abierto_pin_verified_${galleryId}`) === 'true';

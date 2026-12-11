@@ -18,6 +18,7 @@ import {
   setClientSessionInfo,
   setGalleryPinVerifiedInSession,
 } from '../services/storage';
+import { GALLERY_PIN_MAX_LENGTH, normalizePinForCompare } from '../utils/pinGenerator';
 
 interface PinModalProps {
   isOpen: boolean;
@@ -77,6 +78,7 @@ export const PinModal: React.FC<PinModalProps> = ({
         setHasExistingSession(false);
         setIsEditingSession(true);
       }
+      setPin('');
       setErrorField(null);
       setErrorMessage('');
     }
@@ -123,9 +125,9 @@ export const PinModal: React.FC<PinModalProps> = ({
         setErrorMessage('Por favor introduce el código PIN de descarga de la galería.');
         return;
       }
-      if (pin.trim() !== expectedPin.trim()) {
+      if (normalizePinForCompare(pin) !== normalizePinForCompare(expectedPin)) {
         setErrorField('pin');
-        setErrorMessage(`El PIN de descarga es incorrecto. Solicítalo al equipo de ${brandName || 'este estudio'}.`);
+        setErrorMessage(`El PIN de descarga es incorrecto. Recuerda que es distinto al PIN de apertura.`);
         return;
       }
     }
@@ -342,16 +344,19 @@ export const PinModal: React.FC<PinModalProps> = ({
                     </span>
                   </div>
                   <input
-                    type="password"
-                    inputMode="numeric"
-                    maxLength={8}
+                    type="text"
+                    inputMode="text"
+                    autoCapitalize="characters"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    maxLength={Math.max(GALLERY_PIN_MAX_LENGTH, expectedPin.trim().length)}
                     value={pin}
                     onChange={(e) => {
                       setPin(e.target.value);
                       if (errorField === 'pin') setErrorField(null);
                     }}
-                    placeholder="Ingresa el PIN asignado (ej. 2026)"
-                    className={`w-full bg-[#121418] border text-center text-base tracking-[0.3em] text-white py-2.5 px-3 rounded-lg focus:outline-none transition-all ${
+                    placeholder="Ej. M4R8T2"
+                    className={`w-full bg-[#121418] border text-center font-mono uppercase text-base tracking-[0.28em] text-white py-2.5 px-3 rounded-lg focus:outline-none transition-all ${
                       errorField === 'pin'
                         ? 'border-red-500/80 focus:ring-2 focus:ring-red-500/30'
                         : 'border-amber-500/40 focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30'

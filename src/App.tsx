@@ -45,11 +45,13 @@ import {
   getStoredSiteContent,
   saveSiteContent,
   getStoredFavoriteLogs,
-  isGalleryPinVerifiedInSession,
+  isGalleryAccessVerifiedInSession,
+  setGalleryAccessVerifiedInSession,
   setGalleryPinVerifiedInSession,
   getGalleryShareUrl,
   flushPendingCloudLogs,
 } from './services/storage';
+import { GALLERY_PIN_MAX_LENGTH, normalizePinForCompare } from './utils/pinGenerator';
 import {
   emitCloudStatus,
   formatFirestoreErrorReason,
@@ -556,7 +558,7 @@ export default function App() {
     initialPhotoId?: string,
     options?: { replaceHistory?: boolean; bypassPinCheck?: boolean }
   ) => {
-    if (!options?.bypassPinCheck && gallery.isPrivate && !isGalleryPinVerifiedInSession(gallery.id)) {
+    if (!options?.bypassPinCheck && gallery.isPrivate && !isGalleryAccessVerifiedInSession(gallery.id)) {
       setPendingSharedPhotoId(initialPhotoId || null);
       setPrivateLinkGallery(gallery);
       setPrivateLinkPinInput('');
@@ -644,7 +646,7 @@ export default function App() {
     if (!matched) return;
 
     setPendingSharedSlug(null);
-    if (matched.isPrivate && !isGalleryPinVerifiedInSession(matched.id)) {
+    if (matched.isPrivate && !isGalleryAccessVerifiedInSession(matched.id)) {
       setPrivateLinkGallery(matched);
       setPrivateLinkPinInput('');
       setPrivateLinkPinError(false);
@@ -1254,21 +1256,23 @@ export default function App() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                const attempt = privateLinkPinInput.trim().toLowerCase();
-                const validOpenPin = (privateLinkGallery.accessPin || '').trim().toLowerCase();
-                const validDlPin = (privateLinkGallery.downloadPin || '').trim().toLowerCase();
-                const hasConfiguredPin = Boolean(validOpenPin || validDlPin);
+                const attempt = normalizePinForCompare(privateLinkPinInput);
+                const validOpenPin = normalizePinForCompare(privateLinkGallery.accessPin);
+                const validDlPin = normalizePinForCompare(privateLinkGallery.downloadPin);
+                const matchedOpenPin = Boolean(validOpenPin && attempt && attempt === validOpenPin);
+                const matchedLegacyDlPin = Boolean(
+                  !validOpenPin && validDlPin && attempt && attempt === validDlPin
+                );
 
-                if (
-                  hasConfiguredPin &&
-                  attempt &&
-                  ((validOpenPin && attempt === validOpenPin) ||
-                    (validDlPin && attempt === validDlPin))
-                ) {
+                if (matchedOpenPin || matchedLegacyDlPin) {
                   const target = privateLinkGallery;
                   const targetPhotoId = pendingSharedPhotoId || undefined;
-                  setGalleryPinVerifiedInSession(target.id);
+                  setGalleryAccessVerifiedInSession(target.id);
+                  if (matchedLegacyDlPin) {
+                    setGalleryPinVerifiedInSession(target.id);
+                  }
                   setPrivateLinkGallery(null);
+                  setPrivateLinkPinInput('');
                   setPrivateLinkPinError(false);
                   setPendingSharedPhotoId(null);
                   handleSelectGallery(target, targetPhotoId, {
@@ -1284,13 +1288,23 @@ export default function App() {
               <input
                 type="text"
                 autoFocus
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                maxLength={Math.max(
+                  GALLERY_PIN_MAX_LENGTH,
+                  (privateLinkGallery.accessPin || '').trim().length,
+                  !privateLinkGallery.accessPin?.trim()
+                    ? (privateLinkGallery.downloadPin || '').trim().length
+                    : 0
+                )}
                 value={privateLinkPinInput}
                 onChange={(e) => {
                   setPrivateLinkPinInput(e.target.value);
                   if (privateLinkPinError) setPrivateLinkPinError(false);
                 }}
-                placeholder="Ingresa la clave PIN"
-                className={`w-full bg-[#181a1f] border text-center text-base tracking-[0.22em] text-white py-3 px-4 rounded-xl focus:outline-none ${
+                placeholder="Ej. K7M4P9"
+                className={`w-full bg-[#181a1f] border text-center font-mono uppercase text-base tracking-[0.25em] text-white py-3 px-4 rounded-xl focus:outline-none ${
                   privateLinkPinError
                     ? 'border-red-500/80 bg-red-950/20'
                     : 'border-zinc-700 focus:border-amber-500/80'
@@ -1298,7 +1312,9 @@ export default function App() {
               />
               {privateLinkPinError && (
                 <p className="text-xs text-red-400 text-center">
-                  {privateLinkGallery.accessPin?.trim() || privateLinkGallery.downloadPin?.trim()
+                  {privateLinkGallery.accessPin?.trim()
+                    ? 'PIN de apertura incorrecto. Verifica la clave enviada por el estudio (es distinta al PIN de descarga).'
+                    : privateLinkGallery.downloadPin?.trim()
                     ? 'PIN incorrecto. Verifica la clave enviada por el estudio.'
                     : 'Esta colección privada aún no tiene PIN configurado. Solicita la clave por WhatsApp.'}
                 </p>

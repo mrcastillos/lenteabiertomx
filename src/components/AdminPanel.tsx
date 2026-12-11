@@ -120,6 +120,15 @@ import {
 import { DEFAULT_TENANT_ID, getTenantPublicUrl } from '../services/tenantService';
 import { emitCloudStatus, formatFirestoreErrorReason } from '../services/cloudFeedback';
 import { THEME_PRESETS, DEFAULT_APPEARANCE } from '../utils/themePresets';
+import {
+  GALLERY_PIN_MAX_LENGTH,
+  arePinsEqual,
+  findDuplicateAccessPinGallery,
+  generateGalleryPin,
+  generateGalleryPinPair,
+  isLegacyGalleryPin,
+  sanitizeGalleryPin,
+} from '../utils/pinGenerator';
 import { ThemedCameraIcon } from './ThemedCameraIcon';
 import {
   auth,
@@ -267,8 +276,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [googlePhotosAlbumTitle, setGooglePhotosAlbumTitle] = useState('');
   const [googlePhotosCategory, setGooglePhotosCategory] = useState('Bodas');
   const [googlePhotosLocation, setGooglePhotosLocation] = useState('México');
-  const [googlePhotosPin] = useState('2026');
-  const [googlePhotosDownloadPin, setGooglePhotosDownloadPin] = useState('8309');
+  const [initialGooglePhotosPins] = useState(() =>
+    generateGalleryPinPair(galleries.map((g) => g.accessPin))
+  );
+  const [googlePhotosPin, setGooglePhotosPin] = useState(initialGooglePhotosPins.accessPin);
+  const [googlePhotosDownloadPin, setGooglePhotosDownloadPin] = useState(
+    initialGooglePhotosPins.downloadPin
+  );
   const [googlePhotosFeedback, setGooglePhotosFeedback] = useState<{ isError: boolean; message: string } | null>(null);
   const [googlePhotosParsedList, setGooglePhotosParsedList] = useState<Photo[]>([]);
 
@@ -347,6 +361,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [watermarkPreviewSeed, setWatermarkPreviewSeed] = useState<string>('preview-admin-1');
 
   // Form for new/editing gallery
+  const [galleryPinError, setGalleryPinError] = useState<string | null>(null);
   const [galleryForm, setGalleryForm] = useState<{
     title: string;
     clientName: string;
@@ -370,29 +385,32 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     watermarkSize: WatermarkSize;
     watermarkColor: string;
     photos: Photo[];
-  }>({
-    title: '',
-    clientName: '',
-    clientEmail: '',
-    eventDate: '',
-    location: '',
-    category: 'Bodas',
-    coverPhotoUrl: '',
-    description: '',
-    accessPin: '',
-    downloadPin: '2026',
-    isPrivate: false,
-    privateVisibility: 'slide',
-    driveFolderId: '',
-    expiresAt: '',
-    watermarkEnabled: true,
-    watermarkText: (siteContent?.general?.brandName || activeTenant?.brandName || 'MI ESTUDIO').toUpperCase(),
-    watermarkSubtext: 'MUESTRA DE CLIENTE · COPIA NO AUTORIZADA',
-    watermarkOpacity: 0.35,
-    watermarkStyle: 'diagonal-pattern',
-    watermarkSize: 'md',
-    watermarkColor: '#ffffff',
-    photos: [],
+  }>(() => {
+    const freshPins = generateGalleryPinPair(galleries.map((g) => g.accessPin));
+    return {
+      title: '',
+      clientName: '',
+      clientEmail: '',
+      eventDate: '',
+      location: '',
+      category: 'Bodas',
+      coverPhotoUrl: '',
+      description: '',
+      accessPin: freshPins.accessPin,
+      downloadPin: freshPins.downloadPin,
+      isPrivate: false,
+      privateVisibility: 'slide',
+      driveFolderId: '',
+      expiresAt: '',
+      watermarkEnabled: true,
+      watermarkText: (siteContent?.general?.brandName || activeTenant?.brandName || 'MI ESTUDIO').toUpperCase(),
+      watermarkSubtext: 'MUESTRA DE CLIENTE · COPIA NO AUTORIZADA',
+      watermarkOpacity: 0.35,
+      watermarkStyle: 'diagonal-pattern',
+      watermarkSize: 'md',
+      watermarkColor: '#ffffff',
+      photos: [],
+    };
   });
 
   // Google Drive Sync state
@@ -585,9 +603,44 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
+  const getOtherAccessPins = (excludeGalleryId?: string) =>
+    galleries.filter((g) => g.id !== excludeGalleryId).map((g) => g.accessPin);
+
+  const openNewGalleryForm = () => {
+    const freshPins = generateGalleryPinPair(galleries.map((g) => g.accessPin));
+    setEditingGalleryId(null);
+    setGalleryPinError(null);
+    setGalleryForm({
+      title: '',
+      clientName: '',
+      clientEmail: '',
+      eventDate: '',
+      location: '',
+      category: categories[0] || 'Bodas',
+      coverPhotoUrl: '',
+      description: '',
+      accessPin: freshPins.accessPin,
+      downloadPin: freshPins.downloadPin,
+      isPrivate: false,
+      privateVisibility: 'slide',
+      driveFolderId: '',
+      expiresAt: '',
+      watermarkEnabled: true,
+      watermarkText: (cmsContent.general?.brandName || activeTenant?.brandName || 'LENTE ABIERTO MX').toUpperCase(),
+      watermarkSubtext: 'MUESTRA DE CLIENTE · COPIA NO AUTORIZADA',
+      watermarkOpacity: 0.35,
+      watermarkStyle: 'diagonal-pattern',
+      watermarkSize: 'md',
+      watermarkColor: '#ffffff',
+      photos: [],
+    });
+    setActiveTab('newGallery');
+  };
+
   // Quick helper to populate edit form
   const handleEditGallery = (g: Gallery) => {
     setEditingGalleryId(g.id);
+    setGalleryPinError(null);
     setGalleryForm({
       title: g.title,
       clientName: g.clientName || '',
@@ -679,7 +732,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     field: 'accessPin' | 'downloadPin' | 'isPrivate' | 'privateVisibility' | 'clientName' | 'clientEmail',
     value: any
   ) => {
-    const updated = galleries.map((g) => (g.id === galleryId ? { ...g, [field]: value } : g));
+    const normalizedValue =
+      field === 'accessPin' || field === 'downloadPin'
+        ? sanitizeGalleryPin(String(value ?? ''))
+        : value;
+    const updated = galleries.map((g) => (g.id === galleryId ? { ...g, [field]: normalizedValue } : g));
     onSaveGalleries(updated);
   };
 
@@ -841,6 +898,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     const cover =
       previewedDrivePhotos.find((p) => !isVideoMedia(p))?.url || previewedDrivePhotos[0]?.url || '';
     const brandWatermark = (cmsContent.general?.brandName || activeTenant?.brandName || 'LENTE ABIERTO MX').toUpperCase();
+    const autoPins = generateGalleryPinPair(galleries.map((g) => g.accessPin));
     const newGallery: Gallery = {
       id: `gal-drive-${Date.now()}`,
       photographerId: tenantId,
@@ -853,8 +911,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       location: 'México',
       coverPhotoUrl: cover,
       description: 'Galería sincronizada automáticamente desde Google Drive. Fotografías con entrega de alta resolución y protección con marca de agua.',
-      accessPin: 'DRIVE2026',
-      downloadPin: '2026',
+      accessPin: autoPins.accessPin,
+      downloadPin: autoPins.downloadPin,
       isPrivate: false,
       driveFolderId: cleanFolder,
       watermark: {
@@ -1000,6 +1058,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     const title = googlePhotosAlbumTitle.trim() || 'Colección Google Fotos';
     const cover = googlePhotosParsedList[0]?.url || '';
     const brandWatermark = (cmsContent.general?.brandName || activeTenant?.brandName || 'LENTE ABIERTO MX').toUpperCase();
+    const existingAccessPins = galleries.map((g) => g.accessPin);
+    const cleanOpenPin =
+      sanitizeGalleryPin(googlePhotosPin) || generateGalleryPin({ exclude: existingAccessPins });
+    const rawDlPin = sanitizeGalleryPin(googlePhotosDownloadPin);
+    const cleanDlPin =
+      rawDlPin && !arePinsEqual(rawDlPin, cleanOpenPin)
+        ? rawDlPin
+        : generateGalleryPin({ exclude: [...existingAccessPins, cleanOpenPin] });
     const newGallery: Gallery = {
       id: `gal-gphotos-${Date.now()}`,
       photographerId: tenantId,
@@ -1012,8 +1078,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       location: googlePhotosLocation.trim() || 'México',
       coverPhotoUrl: cover,
       description: `Galería fotográfica importada desde Google Fotos. ${googlePhotosParsedList.length} capturas en alta definición para visualización y descarga.`,
-      accessPin: googlePhotosPin.trim() || '2026',
-      downloadPin: googlePhotosDownloadPin.trim() || '8309',
+      accessPin: cleanOpenPin,
+      downloadPin: cleanDlPin,
       isPrivate: false,
       watermark: {
         enabled: true,
@@ -1031,9 +1097,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     const updatedGalleries = [newGallery, ...galleries];
     try {
       await onSaveGalleries(updatedGalleries);
+      const nextPins = generateGalleryPinPair(updatedGalleries.map((g) => g.accessPin));
+      setGooglePhotosPin(nextPins.accessPin);
+      setGooglePhotosDownloadPin(nextPins.downloadPin);
       setGooglePhotosFeedback({
         isError: false,
-        message: `🎉 ¡Galería "${title}" creada con éxito con ${googlePhotosParsedList.length} fotos y sincronizada en la nube!`,
+        message: `🎉 ¡Galería "${title}" creada con éxito (${googlePhotosParsedList.length} fotos · Apertura: ${cleanOpenPin} · Descarga: ${cleanDlPin})!`,
       });
       setGooglePhotosInput('');
       setGooglePhotosParsedList([]);
@@ -1069,6 +1138,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     e.preventDefault();
     if (!galleryForm.title) return;
     setGalleryActionFeedback(null);
+    setGalleryPinError(null);
+
+    const trimmedAccessPin = galleryForm.accessPin.trim();
+    const trimmedDownloadPin = galleryForm.downloadPin.trim();
+    if (arePinsEqual(trimmedAccessPin, trimmedDownloadPin)) {
+      setGalleryPinError('El PIN de apertura y el PIN de descarga deben ser diferentes.');
+      return;
+    }
 
     const cover =
       galleryForm.coverPhotoUrl ||
@@ -1105,8 +1182,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               category: galleryForm.category,
               coverPhotoUrl: cover,
               description: galleryForm.description,
-              accessPin: galleryForm.accessPin,
-              downloadPin: galleryForm.downloadPin,
+              accessPin: trimmedAccessPin,
+              downloadPin: trimmedDownloadPin,
               isPrivate: galleryForm.isPrivate,
               privateVisibility: galleryForm.isPrivate ? galleryForm.privateVisibility : 'slide',
               driveFolderId: cleanDriveFolder,
@@ -1131,8 +1208,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           category: galleryForm.category || categories[0] || 'Bodas',
           coverPhotoUrl: cover,
           description: galleryForm.description,
-          accessPin: galleryForm.accessPin,
-          downloadPin: galleryForm.downloadPin,
+          accessPin: trimmedAccessPin,
+          downloadPin: trimmedDownloadPin,
           driveFolderId: cleanDriveFolder,
           expiresAt: cleanExpiresAt,
           watermark: watermarkConfig,
@@ -1346,34 +1423,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </button>
 
         <button
-          onClick={() => {
-            setEditingGalleryId(null);
-            setGalleryForm({
-              title: '',
-              clientName: '',
-              clientEmail: '',
-              eventDate: '',
-              location: '',
-              category: categories[0] || 'Bodas',
-              coverPhotoUrl: '',
-              description: '',
-              accessPin: '',
-              downloadPin: '2026',
-              isPrivate: false,
-              privateVisibility: 'slide',
-              driveFolderId: '',
-              expiresAt: '',
-              watermarkEnabled: true,
-              watermarkText: (cmsContent.general?.brandName || activeTenant?.brandName || 'LENTE ABIERTO MX').toUpperCase(),
-              watermarkSubtext: 'MUESTRA DE CLIENTE · COPIA NO AUTORIZADA',
-              watermarkOpacity: 0.35,
-              watermarkStyle: 'diagonal-pattern',
-              watermarkSize: 'md',
-              watermarkColor: '#ffffff',
-              photos: [],
-            });
-            setActiveTab('newGallery');
-          }}
+          onClick={openNewGalleryForm}
           className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-1.5 ${
             activeTab === 'newGallery' ? 'bg-amber-500 text-black font-semibold' : 'text-zinc-400 hover:text-white'
           }`}
@@ -1514,10 +1564,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <span>Configurar PINs de Clientes</span>
               </button>
               <button
-                onClick={() => {
-                  setEditingGalleryId(null);
-                  setActiveTab('newGallery');
-                }}
+                onClick={openNewGalleryForm}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-white/5 hover:bg-white/10 text-zinc-300 rounded-xl text-xs uppercase tracking-wider border border-white/10"
               >
                 <Plus className="w-3.5 h-3.5 text-amber-400" />
@@ -1760,7 +1807,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   Configuración del Portal de Clientes & Claves de Acceso
                 </h3>
                 <p className="text-xs text-zinc-400 font-light mt-0.5">
-                  Asigna y gestiona aquí el <strong>PIN de Apertura</strong> (para desbloquear y visualizar la galería en el portal) y el <strong>PIN de Descarga</strong> (para bajar las fotos limpias o el ZIP).
+                  Asigna y gestiona aquí el <strong>PIN de Apertura</strong> (para abrir la galería privada) y el <strong>PIN de Descarga</strong> (para bajar fotos limpias o ZIP). Alfanuméricos, máximo 6 caracteres, sin símbolos y siempre distintos entre sí.
                 </p>
               </div>
             </div>
@@ -1802,24 +1849,103 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         />
                       </td>
 
-                      <td className="py-3.5 px-4">
-                        <input
-                          type="text"
-                          value={g.accessPin || ''}
-                          onChange={(e) => handleUpdateGalleryQuickPortal(g.id, 'accessPin', e.target.value)}
-                          placeholder="Ej. OAXACA2026"
-                          className="bg-[#181a1f] border border-emerald-500/40 rounded-lg px-2.5 py-1.5 text-xs text-emerald-300 font-mono tracking-wider focus:outline-none focus:border-emerald-400 w-32"
-                        />
+                      <td className="py-3.5 px-4 align-top">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            maxLength={GALLERY_PIN_MAX_LENGTH}
+                            autoCapitalize="characters"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            value={g.accessPin || ''}
+                            onChange={(e) => handleUpdateGalleryQuickPortal(g.id, 'accessPin', e.target.value)}
+                            placeholder="K7M4P9"
+                            className={`bg-[#181a1f] border rounded-lg px-2.5 py-1.5 text-xs uppercase font-mono tracking-widest focus:outline-none w-24 ${
+                              arePinsEqual(g.accessPin, g.downloadPin)
+                                ? 'border-rose-500/70 text-rose-300'
+                                : 'border-emerald-500/40 text-emerald-300 focus:border-emerald-400'
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            title="Generar nuevo PIN de apertura único (6 caracteres)"
+                            onClick={() =>
+                              handleUpdateGalleryQuickPortal(
+                                g.id,
+                                'accessPin',
+                                generateGalleryPin({
+                                  exclude: [...getOtherAccessPins(g.id), g.downloadPin, g.accessPin],
+                                })
+                              )
+                            }
+                            className="p-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 transition-colors"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                          </button>
+                        </div>
+                        {(() => {
+                          const dup = findDuplicateAccessPinGallery(galleries, g.accessPin, g.id);
+                          if (dup) {
+                            return (
+                              <p className="text-[10px] text-amber-400 mt-1">
+                                Repetido en &ldquo;{dup.title}&rdquo;
+                              </p>
+                            );
+                          }
+                          if (isLegacyGalleryPin(g.accessPin)) {
+                            return (
+                              <p className="text-[10px] text-zinc-500 mt-1">
+                                Clave anterior · máx. 6 al editar
+                              </p>
+                            );
+                          }
+                          return null;
+                        })()}
                       </td>
 
-                      <td className="py-3.5 px-4">
-                        <input
-                          type="text"
-                          value={g.downloadPin || ''}
-                          onChange={(e) => handleUpdateGalleryQuickPortal(g.id, 'downloadPin', e.target.value)}
-                          placeholder="Ej. 2026"
-                          className="bg-[#181a1f] border border-amber-500/40 rounded-lg px-2.5 py-1.5 text-xs text-amber-300 font-mono tracking-wider focus:outline-none focus:border-amber-400 w-28"
-                        />
+                      <td className="py-3.5 px-4 align-top">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            maxLength={GALLERY_PIN_MAX_LENGTH}
+                            autoCapitalize="characters"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            value={g.downloadPin || ''}
+                            onChange={(e) => handleUpdateGalleryQuickPortal(g.id, 'downloadPin', e.target.value)}
+                            placeholder="M4R8T2"
+                            className={`bg-[#181a1f] border rounded-lg px-2.5 py-1.5 text-xs uppercase font-mono tracking-widest focus:outline-none w-24 ${
+                              arePinsEqual(g.accessPin, g.downloadPin)
+                                ? 'border-rose-500/70 text-rose-300'
+                                : 'border-amber-500/40 text-amber-300 focus:border-amber-400'
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            title="Generar nuevo PIN de descarga distinto (6 caracteres)"
+                            onClick={() =>
+                              handleUpdateGalleryQuickPortal(
+                                g.id,
+                                'downloadPin',
+                                generateGalleryPin({
+                                  exclude: [g.accessPin, g.downloadPin],
+                                })
+                              )
+                            }
+                            className="p-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 transition-colors"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                          </button>
+                        </div>
+                        {arePinsEqual(g.accessPin, g.downloadPin) ? (
+                          <p className="text-[10px] text-rose-400 mt-1">
+                            Debe ser distinto al de apertura
+                          </p>
+                        ) : isLegacyGalleryPin(g.downloadPin) ? (
+                          <p className="text-[10px] text-zinc-500 mt-1">
+                            Clave anterior · máx. 6 al editar
+                          </p>
+                        ) : null}
                       </td>
 
                       <td className="py-3.5 px-4">
@@ -2384,15 +2510,33 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
                   <div>
                     <label className="block text-zinc-400 uppercase font-mono text-[10px] mb-1">
-                      PIN de Descarga
+                      PIN de Descarga (máx. 6)
                     </label>
-                    <input
-                      type="text"
-                      value={googlePhotosDownloadPin}
-                      onChange={(e) => setGooglePhotosDownloadPin(e.target.value)}
-                      placeholder="8309"
-                      className="w-full bg-[#181a1f] border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500"
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        maxLength={GALLERY_PIN_MAX_LENGTH}
+                        autoCapitalize="characters"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        value={googlePhotosDownloadPin}
+                        onChange={(e) => setGooglePhotosDownloadPin(sanitizeGalleryPin(e.target.value))}
+                        placeholder="M4R8T2"
+                        className="w-full bg-[#181a1f] border border-zinc-700 rounded-xl px-3 py-2 text-white uppercase font-mono tracking-widest focus:outline-none focus:border-amber-500"
+                      />
+                      <button
+                        type="button"
+                        title="Generar nuevo PIN de descarga (6 caracteres)"
+                        onClick={() =>
+                          setGooglePhotosDownloadPin(
+                            generateGalleryPin({ exclude: [googlePhotosPin, googlePhotosDownloadPin] })
+                          )
+                        }
+                        className="p-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 shrink-0 transition-colors"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -2598,38 +2742,195 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
 
             {/* PIN Settings Section */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-5 rounded-2xl bg-black/40 border border-white/5">
-              <div>
-                <label className="block text-emerald-400 uppercase tracking-wider text-[10px] mb-1 font-mono font-semibold">
-                  PIN de Apertura (Portal de Clientes)
-                </label>
-                <input
-                  type="text"
-                  value={galleryForm.accessPin}
-                  onChange={(e) => setGalleryForm({ ...galleryForm, accessPin: e.target.value })}
-                  placeholder="Ej. OAXACA2026 (clave para abrir el álbum)"
-                  className="w-full bg-[#181a1f] border border-emerald-500/40 rounded-xl px-4 py-2.5 text-emerald-300 focus:outline-none focus:border-emerald-400 font-mono tracking-widest text-xs"
-                />
-                <span className="text-[10px] text-zinc-500 mt-1 block">
-                  El cliente escribe este PIN en la pestaña <em>"Portal Clientes"</em> para desbloquear su álbum privado.
-                </span>
+            <div className="p-5 rounded-2xl bg-black/40 border border-white/5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/5">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-200 font-semibold">
+                    Códigos de Seguridad
+                  </span>
+                  <span className="text-[10px] text-zinc-500">
+                    Alfanuméricos · máx. {GALLERY_PIN_MAX_LENGTH} caracteres · sin símbolos
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const pair = generateGalleryPinPair(getOtherAccessPins(editingGalleryId || undefined));
+                    setGalleryForm({ ...galleryForm, accessPin: pair.accessPin, downloadPin: pair.downloadPin });
+                    setGalleryPinError(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-mono uppercase tracking-wider text-zinc-200 transition-colors"
+                >
+                  <RefreshCw className="w-3 h-3 text-amber-400" />
+                  <span>Generar ambos</span>
+                </button>
               </div>
 
-              <div>
-                <label className="block text-amber-400 uppercase tracking-wider text-[10px] mb-1 font-mono font-semibold">
-                  PIN de Descarga (ZIP y Fotos Originales)
-                </label>
-                <input
-                  type="text"
-                  value={galleryForm.downloadPin}
-                  onChange={(e) => setGalleryForm({ ...galleryForm, downloadPin: e.target.value })}
-                  placeholder="Ej. 2026 (clave para descargar)"
-                  className="w-full bg-[#181a1f] border border-amber-500/40 rounded-xl px-4 py-2.5 text-amber-300 focus:outline-none focus:border-amber-400 font-mono tracking-widest text-xs"
-                />
-                <span className="text-[10px] text-zinc-500 mt-1 block">
-                  Clave solicitada antes de descargar las fotos de alta resolución sin marcas de agua.
-                </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-emerald-400 uppercase tracking-wider text-[10px] font-mono font-semibold">
+                      PIN de Apertura (Portal de Clientes)
+                    </label>
+                    <span className="text-[10px] font-mono text-zinc-500">
+                      {galleryForm.accessPin.trim().length}/{GALLERY_PIN_MAX_LENGTH}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      maxLength={GALLERY_PIN_MAX_LENGTH}
+                      autoCapitalize="characters"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      value={galleryForm.accessPin}
+                      onChange={(e) => {
+                        setGalleryForm({ ...galleryForm, accessPin: sanitizeGalleryPin(e.target.value) });
+                        if (galleryPinError) setGalleryPinError(null);
+                      }}
+                      placeholder="Ej. K7M4P9"
+                      className={`w-full bg-[#181a1f] border rounded-xl px-4 py-2.5 uppercase focus:outline-none font-mono tracking-[0.22em] text-xs ${
+                        arePinsEqual(galleryForm.accessPin, galleryForm.downloadPin)
+                          ? 'border-rose-500/70 text-rose-300'
+                          : 'border-emerald-500/40 text-emerald-300 focus:border-emerald-400'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      title="Generar nuevo PIN de apertura único"
+                      onClick={() => {
+                        const nextOpen = generateGalleryPin({
+                          exclude: [
+                            ...getOtherAccessPins(editingGalleryId || undefined),
+                            galleryForm.downloadPin,
+                            galleryForm.accessPin,
+                          ],
+                        });
+                        setGalleryForm({ ...galleryForm, accessPin: nextOpen });
+                        setGalleryPinError(null);
+                      }}
+                      className="px-3 py-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 transition-colors shrink-0"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <span className="text-[10px] text-zinc-500 mt-1 block">
+                    {isLegacyGalleryPin(galleryForm.accessPin)
+                      ? 'Código anterior compatible: si lo editas o regeneras se ajustará a máx. 6 alfanuméricos.'
+                      : 'Solo esta clave desbloquea la vista de la colección privada.'}
+                  </span>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-amber-400 uppercase tracking-wider text-[10px] font-mono font-semibold">
+                      PIN de Descarga (ZIP y Fotos Originales)
+                    </label>
+                    <span className="text-[10px] font-mono text-zinc-500">
+                      {galleryForm.downloadPin.trim().length}/{GALLERY_PIN_MAX_LENGTH}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      maxLength={GALLERY_PIN_MAX_LENGTH}
+                      autoCapitalize="characters"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      value={galleryForm.downloadPin}
+                      onChange={(e) => {
+                        setGalleryForm({ ...galleryForm, downloadPin: sanitizeGalleryPin(e.target.value) });
+                        if (galleryPinError) setGalleryPinError(null);
+                      }}
+                      placeholder="Ej. M4R8T2"
+                      className={`w-full bg-[#181a1f] border rounded-xl px-4 py-2.5 uppercase focus:outline-none font-mono tracking-[0.22em] text-xs ${
+                        arePinsEqual(galleryForm.accessPin, galleryForm.downloadPin)
+                          ? 'border-rose-500/70 text-rose-300'
+                          : 'border-amber-500/40 text-amber-300 focus:border-amber-400'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      title="Generar nuevo PIN de descarga distinto"
+                      onClick={() => {
+                        const nextDl = generateGalleryPin({
+                          exclude: [galleryForm.accessPin, galleryForm.downloadPin],
+                        });
+                        setGalleryForm({ ...galleryForm, downloadPin: nextDl });
+                        setGalleryPinError(null);
+                      }}
+                      className="px-3 py-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 transition-colors shrink-0"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <span className="text-[10px] text-zinc-500 mt-1 block">
+                    {isLegacyGalleryPin(galleryForm.downloadPin)
+                      ? 'Código anterior compatible: si lo editas o regeneras se ajustará a máx. 6 alfanuméricos.'
+                      : 'Clave independiente para descargar originales sin marca de agua.'}
+                  </span>
+                </div>
               </div>
+
+              {arePinsEqual(galleryForm.accessPin, galleryForm.downloadPin) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-300">
+                  <span className="flex items-center gap-2">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    El PIN de apertura y el PIN de descarga deben ser diferentes.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGalleryForm({
+                        ...galleryForm,
+                        downloadPin: generateGalleryPin({
+                          exclude: [galleryForm.accessPin, galleryForm.downloadPin],
+                        }),
+                      });
+                      setGalleryPinError(null);
+                    }}
+                    className="font-mono uppercase text-[10px] underline underline-offset-2 text-rose-200 hover:text-white"
+                  >
+                    Cambiar descarga
+                  </button>
+                </div>
+              )}
+
+              {(() => {
+                const duplicate = findDuplicateAccessPinGallery(
+                  galleries,
+                  galleryForm.accessPin,
+                  editingGalleryId || undefined
+                );
+                if (!duplicate) return null;
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-300">
+                    <span className="flex items-center gap-2">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      El PIN de apertura ya lo usa &ldquo;{duplicate.title}&rdquo;. Usa uno distinto para evitar conflictos en el portal.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGalleryForm({
+                          ...galleryForm,
+                          accessPin: generateGalleryPin({
+                            exclude: [
+                              ...getOtherAccessPins(editingGalleryId || undefined),
+                              galleryForm.downloadPin,
+                              galleryForm.accessPin,
+                            ],
+                          }),
+                        });
+                      }}
+                      className="font-mono uppercase text-[10px] underline underline-offset-2 text-amber-200 hover:text-white"
+                    >
+                      Generar único
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="p-4 sm:p-5 rounded-xl bg-black/40 border border-white/5 space-y-4">
@@ -3132,12 +3433,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             )}
           </div>
 
+          {galleryPinError && (
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{galleryPinError}</span>
+            </div>
+          )}
+
           <div className="flex items-center justify-end gap-4 pt-4">
             <button
               type="button"
               onClick={() => {
                 setActiveTab('galleries');
                 setEditingGalleryId(null);
+                setGalleryPinError(null);
               }}
               className="px-6 py-3 rounded-xl text-xs uppercase tracking-wider text-zinc-400 hover:text-white"
             >
