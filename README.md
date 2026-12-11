@@ -1,4 +1,4 @@
-# StudioPhoto · Plataforma SaaS Multi-Fotógrafo de Portafolios, Galerías & Entrega Privada
+# StudioPhoto · Tu Studio en la nube para Photografía profesional
 
 [![Vercel Deployment](https://img.shields.io/badge/Deploy-Vercel-black?style=for-the-badge&logo=vercel)](https://studiophotomx.vercel.app)
 [![React 19](https://img.shields.io/badge/React-19.0-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
@@ -7,9 +7,9 @@
 [![Firebase Auth & Firestore](https://img.shields.io/badge/Firebase-Auth_%26_Firestore-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)](https://firebase.google.com/)
 [![Instagram](https://img.shields.io/badge/@lente.abierto.mx-E4405F?style=for-the-badge&logo=instagram&logoColor=white)](https://instagram.com/lente.abierto.mx)
 
-**Tu propio estudio fotográfico profesional en la nube, listo para exhibir tu portafolio, presentar sesiones en modo cine o TV, proteger tu copyright y entregar galerías privadas con descarga controlada.**
+> **StudioPhoto** — *Tu **Studio** en la nube para **Photo**grafía profesional.*
 
-**[StudioPhoto](https://studiophotomx.vercel.app)** nació como la plataforma editorial de **Lente Abierto MX** (`@lente.abierto.mx`, dirigida por **Martín Castillo**) y evolucionó en una arquitectura **SaaS Multi-Fotógrafo** donde cada estudio obtiene su propia URL limpia (`studiophotomx.vercel.app/<tu-estudio>` o dominio personalizado), sincronización en tiempo real en **Cloud Firestore**, acceso administrativo exclusivo con **Google Auth**, conexión directa a **Google Drive (API Key v3 con EXIF real)**, **Visor HD con Modo Presentación / Cine para TV**, **Escudo Anticopia multicapa**, **Portafolio PDF con QR sin IA**, **Boletín E-Card SMTP automático** y un **CMS visual completo** editable desde el navegador.
+**[StudioPhoto](https://studiophotomx.vercel.app)** nació como la plataforma editorial de **Lente Abierto MX** (`@lente.abierto.mx`, dirigida por **Martín Castillo**) y evolucionó en una arquitectura **SaaS Multi-Fotógrafo** donde **Studio** representa tu centro de control comercial en la nube y **Photo** el alma editorial de tus colecciones: cada estudio obtiene su propia URL limpia (`studiophotomx.vercel.app/<tu-estudio>` o dominio personalizado), sincronización en tiempo real en **Cloud Firestore**, acceso administrativo exclusivo con **Google Auth**, conexión directa a **Google Drive (API Key v3 con EXIF real)**, **Visor HD con Modo Presentación / Cine para TV**, **Escudo Anticopia multicapa**, **Portafolio PDF con QR sin IA**, **Boletín E-Card SMTP automático** y un **CMS visual completo** editable desde el navegador.
 
 🌐 **Plataforma & Planes de Lanzamiento (50% OFF):** [https://studiophotomx.vercel.app](https://studiophotomx.vercel.app)  
 📸 **Estudio Fundador en Vivo:** [https://studiophotomx.vercel.app/lenteabiertomx](https://studiophotomx.vercel.app/lenteabiertomx)  
@@ -52,10 +52,11 @@ La mayoría de los estudios fotográficos terminan eligiendo entre dos extremos 
 | **Boletín E-Card automático (Mañana/Tarde/Noche)** | ✅ **Solo envía cuando hay actividad real** | ❌ Correos individuales o spam | ❌ Sin notificaciones de cliente |
 | **Idioma, soporte y cobro en MXN** | ✅ **100% Español Editorial · Planes en MXN** | ❌ Interfaz/soporte centrado en inglés | ⚠️ Genérico |
 
-### Ventajas clave frente a la competencia
-1. **Tus colecciones privadas siguen vendiendo por ti:** En otras plataformas, si marcas todas tus bodas o XV años como privadas, tu página de *Colecciones* queda vacía. StudioPhoto permite mostrarlas como un **slide automático de 5 fotos aleatorias** o con **portada difuminada** y candado: tus nuevos prospectos ven tu nivel real de trabajo, pero nadie entra sin PIN.
-2. **Presenta tus sesiones en sala o televisión en grande:** Puedes proyectar cualquier galería desde tu laptop, tablet o celular hacia una Smart TV con **Chrome Cast, AirPlay o Smart View** usando el **Modo Presentación + Modo Cine** — la interfaz desaparece tras 3.2 s y conserva la marca de agua protectora mientras disfrutan las fotos en familia.
-3. **Cero fricción operativa:** Cada fotógrafo maneja únicamente **una Google Drive API Key v3** (sin scripts intermedios complejos), su propio número de **WhatsApp**, su **correo Gmail titular** para acceso administrativo seguro y su **correo de reportes E-Card**.
+### Identidad & Ventajas Clave frente a la Competencia
+1. **¿Por qué el nombre `StudioPhoto`?** En el mundo de plataformas digitales (`YouTube Studio`, `Android Studio`, `StudioBinder`), **`Studio`** define al **software y centro de trabajo en la nube**, mientras **`Photo`** define tu especialidad (**Photo**grafía profesional). No es una traducción literal de un local físico: es **tu *Studio* en la nube para *Photo*grafía profesional**, diseñado desde cero para el mercado en español.
+2. **Tus colecciones privadas siguen vendiendo por ti:** En otras plataformas, si marcas todas tus bodas o XV años como privadas, tu página de *Colecciones* queda vacía. StudioPhoto permite mostrarlas como un **slide automático de 5 fotos aleatorias** o con **portada difuminada** y candado: tus nuevos prospectos ven tu nivel real de trabajo, pero nadie entra sin PIN.
+3. **Presenta tus sesiones en sala o televisión en grande:** Puedes proyectar cualquier galería desde tu laptop, tablet o celular hacia una Smart TV con **Chrome Cast, AirPlay o Smart View** usando el **Modo Presentación + Modo Cine** — la interfaz desaparece tras 3.2 s y conserva la marca de agua protectora mientras disfrutan las fotos en familia.
+4. **Cero fricción operativa y cero rentas extra por almacenamiento:** Cada fotógrafo maneja únicamente **una Google Drive API Key v3** (sin scripts intermedios complejos), su propio número de **WhatsApp**, su **correo Gmail titular** para acceso administrativo seguro y su **correo de reportes E-Card**.
 
 ---
 
@@ -293,4 +294,4 @@ npm run lint  # verifica tipos TypeScript sin errores
 
 ---
 
-*StudioPhoto / Lente Abierto MX © Todos los derechos reservados. Plataforma de portafolios, entrega privada en alta fidelidad y espacios independientes para fotógrafos profesionales.*
+*StudioPhoto · Tu Studio en la nube para Photografía profesional (Lente Abierto MX) © Todos los derechos reservados.*

@@ -333,12 +333,12 @@ export default function App() {
     }
 
     if (tenantResolution.isPlatformRoot) {
-      document.title = 'StudioPhoto · Plataforma de Portafolios Fotográficos';
+      document.title = 'StudioPhoto · Tu Studio en la nube para Photografía profesional';
       const meta = document.querySelector('meta[name="description"]');
       if (meta) {
         meta.setAttribute(
           'content',
-          'Crea tu propio portafolio fotográfico independiente en StudioPhoto con galerías privadas, entregas desde Google Drive y portal de clientes.'
+          'StudioPhoto: tu Studio en la nube para Photografía profesional. Portafolios independientes con galerías privadas, entregas desde Google Drive y portal de clientes.'
         );
       }
       if (link) {

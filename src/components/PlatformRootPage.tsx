@@ -192,8 +192,8 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
             <div className="w-8 h-8 rounded-full border border-amber-400/35 flex items-center justify-center bg-amber-400/10">
               <ThemedCameraIcon variant="camera" size={16} className="text-amber-400" />
             </div>
-            <span className="font-editorial text-xl sm:text-2xl tracking-[0.16em] font-medium text-white uppercase">
-              StudioPhoto
+            <span className="font-editorial text-xl sm:text-2xl tracking-[0.14em] font-medium text-white uppercase">
+              Studio<span className="text-amber-400">Photo</span>
             </span>
           </a>
 
@@ -242,14 +242,14 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
             <div className="lg:col-span-6 flex flex-col justify-between space-y-8 py-2">
               <div className="space-y-5">
-                <p className="text-[11px] font-mono uppercase tracking-[0.25em] text-amber-400">
-                  studiophotomx.vercel.app / tu-estudio
+                <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-amber-400">
+                  StudioPhoto · studiophotomx.vercel.app/tu-estudio
                 </p>
-                <h1 className="font-editorial text-4xl sm:text-5xl lg:text-6xl text-white font-normal leading-[1.05] tracking-tight">
-                  Tu propio estudio fotográfico y entrega privada de galerías en la web.
+                <h1 className="font-editorial text-4xl sm:text-5xl lg:text-6xl text-white font-normal leading-[1.05] tracking-tight text-balance">
+                  Tu <span className="text-amber-400">Studio</span> en la nube para <span className="text-amber-400">Photo</span>grafía profesional.
                 </h1>
                 <p className="text-sm sm:text-base text-zinc-400 font-light leading-relaxed max-w-xl">
-                  StudioPhoto brinda a fotógrafos y estudios independientes un portafolio profesional con ruta propia, sincronización directa con Google Drive, portal de clientes con PIN, marcas de agua personalizadas y contacto aislado por estudio.
+                  <strong className="text-zinc-200 font-medium">StudioPhoto</strong> reúne tu centro de trabajo digital (<em className="text-zinc-200 not-italic">Studio</em>) y tus colecciones editoriales (<em className="text-zinc-200 not-italic">Photo</em>) en un solo espacio: ruta independiente, Google Drive con EXIF real en fracción, presentaciones en modo cine y TV, escudo anticopia y portal privado con PIN.
                 </p>
               </div>
 
@@ -351,10 +351,10 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                       02
                     </span>
                     <h3 className="font-editorial text-xl text-white">
-                      Portal Privado con PIN
+                      Galerías Privadas sin Ocultar tu Talento
                     </h3>
                     <p className="text-xs text-zinc-400 font-light leading-relaxed">
-                      Protege sesiones con PIN de apertura y PIN de descarga, marcas de agua configurables y selección de favoritas.
+                      Muestra sesiones privadas como slide aleatorio de 5 fotos o portada difuminada, protegidas con PIN de acceso, PIN de descarga y solicitud directa por WhatsApp.
                     </p>
                   </div>
 
@@ -363,10 +363,10 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                       03
                     </span>
                     <h3 className="font-editorial text-xl text-white">
-                      Conexión con Google Drive
+                      Google Drive + EXIF Real &amp; Presentación TV
                     </h3>
                     <p className="text-xs text-zinc-400 font-light leading-relaxed">
-                      Usa tu propia API Key de Google Drive para importar carpetas completas con metadatos EXIF y actualizarlas al instante.
+                      Conecta tu API Key de Drive sin pagar almacenamiento extra: lee cámara, lente y velocidad exacta (1/250s), reproduce video y presenta en modo cine o Cast a TV.
                     </p>
                   </div>
 
@@ -375,10 +375,10 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                       04
                     </span>
                     <h3 className="font-editorial text-xl text-white">
-                      Control de Vigencia y Panel
+                      Escudo Anticopia, Lightroom &amp; PDF con QR
                     </h3>
                     <p className="text-xs text-zinc-400 font-light leading-relaxed">
-                      Acceso administrativo independiente para subir galerías, revisar cotizaciones, descargas en ZIP y control de favoritas en tiempo real.
+                      Marca de agua Canvas, velo anti-captura e impresión, copia de favoritas lista para Adobe Lightroom, boletines E-Card y exportación de portafolio PDF con QR.
                     </p>
                   </div>
                 </div>
@@ -404,6 +404,11 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                 <h2 className="font-editorial text-3xl sm:text-4xl text-white font-normal text-balance">
                   {platformPricing.sectionTitle}
                 </h2>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  <strong className="text-zinc-200 font-medium">StudioPhoto</strong> — Tu{' '}
+                  <span className="text-amber-400 font-medium">Studio</span> en la nube para{' '}
+                  <span className="text-amber-400 font-medium">Photo</span>grafía profesional: 0% comisiones por entrega y cero rentas extra por almacenamiento en dólares.
+                </p>
               </div>
               <p className="text-xs text-zinc-400 max-w-md leading-relaxed">
                 {discountStatus.isActive ? (
@@ -422,7 +427,7 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                         </strong>
                       </>
                     ) : null}
-                    . Sin comisiones por descarga ni costos por almacenamiento.
+                    . Conecta tu propio Google Drive y entrega sin límites de gigabytes.
                   </>
                 ) : (
                   platformPricing.sectionSubtitle
@@ -847,7 +852,7 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
       {/* Quiet Footer */}
       <footer className="border-t border-white/5 bg-[#090a0c] py-8 text-xs text-zinc-500">
         <div className="max-w-7xl mx-auto px-4 sm:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p>© {new Date().getFullYear()} StudioPhoto · Plataforma multi-fotógrafo para portafolios y entrega digital.</p>
+          <p>© {new Date().getFullYear()} StudioPhoto · Tu Studio en la nube para Photografía profesional.</p>
           <div className="flex items-center gap-4">
             <a href={founderUrl} className="text-zinc-400 hover:text-amber-400 transition-colors">
               Lente Abierto MX (/lenteabiertomx)
