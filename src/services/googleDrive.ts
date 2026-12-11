@@ -55,6 +55,99 @@ export function getDriveVideoPreviewUrl(
   return null;
 }
 
+export function extractDriveFileIdFromMedia(
+  item?: Pick<Photo, 'driveFileId' | 'videoPreviewUrl' | 'url' | 'thumbnailUrl' | 'id'> | null
+): string | null {
+  if (!item) return null;
+  if (item.driveFileId && /^[a-zA-Z0-9_-]{15,}$/.test(item.driveFileId)) {
+    return item.driveFileId;
+  }
+  for (const candidate of [item.videoPreviewUrl, item.url, item.thumbnailUrl]) {
+    if (!candidate) continue;
+    const dMatch = candidate.match(/\/(?:file\/d|d)\/([a-zA-Z0-9_-]{15,})/);
+    if (dMatch?.[1]) return dMatch[1];
+    const idMatch = candidate.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+    if (idMatch?.[1]) return idMatch[1];
+  }
+  if (item.id && /^[a-zA-Z0-9_-]{20,}$/.test(item.id) && !item.id.startsWith('drive-key-img-')) {
+    return item.id;
+  }
+  return null;
+}
+
+function isEphemeralDriveThumbUrl(url?: string | null, driveId?: string | null): boolean {
+  if (!url) return false;
+  if (
+    /googleusercontent\.com\/drive-storage\//i.test(url) ||
+    /(?:docs|drive)\.google\.com\/vt\?/i.test(url) ||
+    /[?&](?:authuser|Expires|Signature)=/i.test(url)
+  ) {
+    return true;
+  }
+  if (
+    driveId &&
+    /googleusercontent\.com\//i.test(url) &&
+    !/googleusercontent\.com\/d\/[a-zA-Z0-9_-]+/i.test(url) &&
+    !/googleusercontent\.com\/pw\//i.test(url)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Returns an ordered list of image/poster URLs for a gallery item, automatically
+ * bypassing short-lived signed Google Drive `thumbnailLink` URLs so previously
+ * synced videos and photos stay visible without re-syncing.
+ */
+export function getMediaThumbnailCandidates(
+  item?: Pick<Photo, 'driveFileId' | 'videoPreviewUrl' | 'url' | 'thumbnailUrl' | 'id' | 'mediaType'> | null,
+  size: number = 800
+): string[] {
+  if (!item) return [];
+  const driveId = extractDriveFileIdFromMedia(item);
+  const rawList: string[] = [];
+  const pushUnique = (u?: string | null) => {
+    const clean = (u || '').trim();
+    if (clean && !rawList.includes(clean)) {
+      rawList.push(clean);
+    }
+  };
+
+  if (driveId) {
+    const safeId = encodeURIComponent(driveId);
+    const permanentDriveThumb = `https://drive.google.com/thumbnail?id=${safeId}&sz=w${size}`;
+    const permanentLh3 = `https://lh3.googleusercontent.com/d/${safeId}=s${size}`;
+
+    if (isVideoMedia(item)) {
+      pushUnique(permanentDriveThumb);
+      pushUnique(permanentLh3);
+    } else if (size >= 1600) {
+      if (item.url && !isEphemeralDriveThumbUrl(item.url, driveId)) {
+        pushUnique(item.url);
+      }
+      pushUnique(permanentLh3);
+      pushUnique(permanentDriveThumb);
+    } else {
+      if (item.thumbnailUrl && !isEphemeralDriveThumbUrl(item.thumbnailUrl, driveId)) {
+        pushUnique(item.thumbnailUrl);
+      }
+      pushUnique(permanentLh3);
+      pushUnique(permanentDriveThumb);
+    }
+    return rawList;
+  }
+
+  if (size >= 1600) {
+    pushUnique(item.url);
+    pushUnique(item.thumbnailUrl);
+  } else {
+    pushUnique(item.thumbnailUrl);
+    pushUnique(item.url);
+  }
+  return rawList;
+}
+
 /**
  * Fetch folders inside user's Google Drive
  */
@@ -114,19 +207,14 @@ export async function listPhotosInDriveFolder(
 
   return files.map((file: any, index: number) => {
     const isVideo = String(file.mimeType || '').startsWith('video/');
-    const baseThumb = file.thumbnailLink || '';
+    const safeFileId = encodeURIComponent(file.id);
+    // Use permanent Drive image/thumbnail endpoints instead of expiring signed `file.thumbnailLink` URLs
     const highResUrl = isVideo
-      ? baseThumb
-        ? baseThumb.replace(/=s\d+/, '=s1280')
-        : `https://lh3.googleusercontent.com/d/${file.id}=s1280`
-      : baseThumb
-      ? baseThumb.replace(/=s\d+/, '=s2048')
-      : `https://drive.google.com/uc?export=view&id=${file.id}`;
-    const cleanThumb = baseThumb
-      ? baseThumb.replace(/=s\d+/, '=s800')
-      : isVideo
-      ? `https://lh3.googleusercontent.com/d/${file.id}=s800`
-      : highResUrl;
+      ? `https://drive.google.com/thumbnail?id=${safeFileId}&sz=w1280`
+      : `https://lh3.googleusercontent.com/d/${safeFileId}=s2048`;
+    const cleanThumb = isVideo
+      ? `https://drive.google.com/thumbnail?id=${safeFileId}&sz=w800`
+      : `https://lh3.googleusercontent.com/d/${safeFileId}=s800`;
 
     const rawMake = String(file.imageMediaMetadata?.cameraMake || '').trim();
     const rawModel = String(file.imageMediaMetadata?.cameraModel || '').trim();
@@ -243,10 +331,11 @@ export async function fetchPhotosViaDriveApiKey(
 
   return allFiles.map((file: any, index: number) => {
     const isVideo = String(file.mimeType || '').startsWith('video/');
-    const directBase = `https://lh3.googleusercontent.com/d/${file.id}`;
-    const thumbLink = typeof file.thumbnailLink === 'string' ? file.thumbnailLink : '';
-    const posterHigh = thumbLink ? thumbLink.replace(/=s\d+/, '=s1280') : `${directBase}=s1280`;
-    const posterThumb = thumbLink ? thumbLink.replace(/=s\d+/, '=s800') : `${directBase}=s800`;
+    const safeFileId = encodeURIComponent(file.id);
+    const directBase = `https://lh3.googleusercontent.com/d/${safeFileId}`;
+    // Always use permanent Drive thumbnail URLs for videos (raw `file.thumbnailLink` tokens expire in hours)
+    const posterHigh = `https://drive.google.com/thumbnail?id=${safeFileId}&sz=w1280`;
+    const posterThumb = `https://drive.google.com/thumbnail?id=${safeFileId}&sz=w800`;
 
     const width = isVideo
       ? file.videoMediaMetadata?.width || 1920

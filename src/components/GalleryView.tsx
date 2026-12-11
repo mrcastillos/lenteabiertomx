@@ -23,7 +23,7 @@ import { PhotoLightbox } from './PhotoLightbox';
 import { PinModal } from './PinModal';
 import { FavoriteAuthModal } from './FavoriteAuthModal';
 import { downloadGalleryAsZip, downloadSingleCleanPhoto, DownloadProgress } from '../services/zipDownloader';
-import { isVideoMedia } from '../services/googleDrive';
+import { getMediaThumbnailCandidates, isVideoMedia } from '../services/googleDrive';
 import { getAccessToken } from '../services/firebase';
 import {
   getClientSessionInfo,
@@ -68,6 +68,12 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 }) => {
   const [internalSelectedPhotoId, setInternalSelectedPhotoId] = useState<string | null>(initialPhotoId || null);
   const selectedPhotoId = lightboxPhotoId !== undefined ? lightboxPhotoId : internalSelectedPhotoId;
+
+  const [thumbAttemptById, setThumbAttemptById] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    setThumbAttemptById({});
+  }, [gallery.id]);
 
   useEffect(() => {
     if (lightboxPhotoId === undefined) {
@@ -770,6 +776,16 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               const favCount = getPhotoFavoriteCount(photo.id);
               const isVideo = isVideoMedia(photo);
 
+              const thumbCandidates = getMediaThumbnailCandidates(photo, 800);
+              const thumbAttempt = thumbAttemptById[photo.id] || 0;
+              const activeThumbSrc = thumbCandidates[thumbAttempt] || null;
+              const videoAspectClass =
+                photo.aspectRatio === 'portrait'
+                  ? 'aspect-[9/16]'
+                  : photo.aspectRatio === 'square'
+                  ? 'aspect-square'
+                  : 'aspect-video';
+
               return (
                 <div
                   key={photo.id}
@@ -782,15 +798,36 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                   }}
                   className="group relative cursor-pointer break-inside-avoid overflow-hidden rounded-xl bg-[#141518] border border-white/5 hover:border-amber-500/30 transition-all duration-300 shadow-lg"
                 >
-                  <div className="relative overflow-hidden">
-                    <img
-                      src={photo.thumbnailUrl || photo.url}
-                      alt={photo.title}
-                      loading="lazy"
-                      draggable={false}
-                      onContextMenu={(e) => e.preventDefault()}
-                      className="w-full h-auto object-cover transform transition-transform duration-700 ease-out group-hover:scale-105 protected-photo"
-                    />
+                  <div
+                    className={`relative overflow-hidden ${
+                      isVideo ? `${videoAspectClass} bg-gradient-to-br from-[#1b1d24] via-[#121318] to-[#090a0c]` : ''
+                    }`}
+                  >
+                    {activeThumbSrc ? (
+                      <img
+                        src={activeThumbSrc}
+                        alt={photo.title}
+                        loading="lazy"
+                        draggable={false}
+                        referrerPolicy="no-referrer"
+                        onContextMenu={(e) => e.preventDefault()}
+                        onError={() =>
+                          setThumbAttemptById((prev) => ({
+                            ...prev,
+                            [photo.id]: (prev[photo.id] || 0) + 1,
+                          }))
+                        }
+                        className={`w-full ${
+                          isVideo ? 'h-full' : 'h-auto'
+                        } object-cover transform transition-transform duration-700 ease-out group-hover:scale-105 protected-photo`}
+                      />
+                    ) : (
+                      <div className="w-full h-full min-h-[180px] flex flex-col items-center justify-end pb-4 px-4 bg-gradient-to-br from-[#1b1d24] via-[#121318] to-[#090a0c]">
+                        <span className="text-[11px] font-mono tracking-wider text-zinc-400 truncate max-w-full">
+                          {photo.title}
+                        </span>
+                      </div>
+                    )}
 
                     {/* Centered Play button overlay for videos */}
                     {isVideo && (

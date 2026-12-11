@@ -22,7 +22,12 @@ import {
 import { Photo, Gallery, PhotoSortOrder } from '../types';
 import { WatermarkCanvas } from './WatermarkCanvas';
 import { downloadSingleCleanPhoto } from '../services/zipDownloader';
-import { formatShutterSpeed, getDriveVideoPreviewUrl, isVideoMedia } from '../services/googleDrive';
+import {
+  formatShutterSpeed,
+  getDriveVideoPreviewUrl,
+  getMediaThumbnailCandidates,
+  isVideoMedia,
+} from '../services/googleDrive';
 import { getAccessToken } from '../services/firebase';
 import {
   getClientSessionInfo,
@@ -78,6 +83,8 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
   const [isSlideshowPlaying, setIsSlideshowPlaying] = useState(false);
   const [slideshowSeconds, setSlideshowSeconds] = useState<3 | 5 | 8>(5);
   const [isControlsIdle, setIsControlsIdle] = useState(false);
+  const [stripAttemptById, setStripAttemptById] = useState<Record<string, number>>({});
+  const [mainImageAttempt, setMainImageAttempt] = useState(0);
   const activeThumbRef = React.useRef<HTMLButtonElement | null>(null);
 
   const currentPhoto = photos[currentIndex];
@@ -196,13 +203,20 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
     };
   }, [isOpen, handleNext, handlePrev, onClose, photos.length, isCurrentVideo]);
 
+  // Reset main-image fallback attempt whenever active slide changes
+  useEffect(() => {
+    setMainImageAttempt(0);
+  }, [currentPhoto?.id]);
+
   // Preload next slide image so slideshow transitions are instant
   useEffect(() => {
     if (!isOpen || photos.length <= 1) return;
     const nextPhoto = photos[(currentIndex + 1) % photos.length];
-    if (nextPhoto && !isVideoMedia(nextPhoto) && nextPhoto.url) {
+    const nextSrc = nextPhoto && !isVideoMedia(nextPhoto) ? getMediaThumbnailCandidates(nextPhoto, 2048)[0] : '';
+    if (nextSrc) {
       const preloadImg = new Image();
-      preloadImg.src = nextPhoto.url;
+      preloadImg.referrerPolicy = 'no-referrer';
+      preloadImg.src = nextSrc;
     }
   }, [isOpen, currentIndex, photos]);
 
@@ -605,15 +619,27 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
             )
           ) : (
             <>
-              <img
-                src={currentPhoto.url}
-                alt={currentPhoto.title}
-                draggable={false}
-                onContextMenu={(e) => e.preventDefault()}
-                className={`max-h-[73vh] sm:max-h-[75vh] max-w-[92vw] object-contain select-none shadow-2xl rounded-sm protected-photo transition-all duration-200 ${
-                  isCaptureShielded || isTabHidden ? 'blur-2xl opacity-15 scale-95' : ''
-                }`}
-              />
+              {(() => {
+                const mainCandidates = getMediaThumbnailCandidates(currentPhoto, 2048);
+                const activeMainSrc = mainCandidates[mainImageAttempt] || currentPhoto.url;
+                return (
+                  <img
+                    src={activeMainSrc}
+                    alt={currentPhoto.title}
+                    draggable={false}
+                    referrerPolicy="no-referrer"
+                    onContextMenu={(e) => e.preventDefault()}
+                    onError={() => {
+                      if (mainImageAttempt + 1 < mainCandidates.length) {
+                        setMainImageAttempt((prev) => prev + 1);
+                      }
+                    }}
+                    className={`max-h-[73vh] sm:max-h-[75vh] max-w-[92vw] object-contain select-none shadow-2xl rounded-sm protected-photo transition-all duration-200 ${
+                      isCaptureShielded || isTabHidden ? 'blur-2xl opacity-15 scale-95' : ''
+                    }`}
+                  />
+                );
+              })()}
 
               {/* Watermark overlay (only visible in viewer, never on downloaded file!) */}
               <WatermarkCanvas watermark={gallery.watermark} seed={currentPhoto.id} />
@@ -782,23 +808,34 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
       >
         {photos.map((p, idx) => {
           const thumbIsVideo = isVideoMedia(p);
+          const stripCandidates = getMediaThumbnailCandidates(p, 240);
+          const stripSrc = stripCandidates[stripAttemptById[p.id] || 0] || null;
           return (
             <button
               key={p.id}
               ref={idx === currentIndex ? activeThumbRef : null}
               onClick={() => onNavigate(idx)}
-              className={`relative flex-shrink-0 h-14 w-20 rounded-md overflow-hidden transition-all ${
+              className={`relative flex-shrink-0 h-14 w-20 rounded-md overflow-hidden bg-[#141518] transition-all ${
                 idx === currentIndex
                   ? 'ring-2 ring-amber-400 scale-105 opacity-100'
                   : 'opacity-40 hover:opacity-80'
               }`}
             >
-              <img
-                src={p.thumbnailUrl || p.url}
-                alt=""
-                className="w-full h-full object-cover"
-                draggable={false}
-              />
+              {stripSrc ? (
+                <img
+                  src={stripSrc}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setStripAttemptById((prev) => ({
+                      ...prev,
+                      [p.id]: (prev[p.id] || 0) + 1,
+                    }))
+                  }
+                  className="w-full h-full object-cover"
+                  draggable={false}
+                />
+              ) : null}
               {thumbIsVideo && (
                 <span className="absolute inset-0 flex items-center justify-center bg-black/35">
                   <span className="w-6 h-6 rounded-full bg-black/75 border border-amber-400/60 flex items-center justify-center text-amber-400">
