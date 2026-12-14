@@ -46,6 +46,10 @@ import {
   FileDown,
   Play,
   X,
+  Star,
+  Send,
+  Filter,
+  MessageCircle,
 } from 'lucide-react';
 import { PortfolioExportModal } from './PortfolioExportModal';
 import { AdminNotificationBell } from './AdminNotificationBell';
@@ -75,6 +79,7 @@ import {
   listDriveFolders,
   listPhotosInDriveFolder,
   isVideoMedia,
+  getMediaThumbnailCandidates,
 } from '../services/googleDrive';
 import {
   getStoredInquiries,
@@ -95,6 +100,8 @@ import {
   removeFavoriteLog,
   getGalleryShareUrl,
   getGalleryExpirationStatus,
+  getFavorites,
+  toggleFavorite,
 } from '../services/storage';
 import {
   deleteGalleryFromCloud,
@@ -117,7 +124,12 @@ import {
   updateUserProfile,
   DEFAULT_PHOTOGRAPHER_PROFILE,
 } from '../services/userService';
-import { DEFAULT_TENANT_ID, getTenantPublicUrl } from '../services/tenantService';
+import {
+  DEFAULT_TENANT_ID,
+  TenantTabRoute,
+  getTenantPublicUrl,
+  getTenantSectionUrl,
+} from '../services/tenantService';
 import { emitCloudStatus, formatFirestoreErrorReason } from '../services/cloudFeedback';
 import { THEME_PRESETS, DEFAULT_APPEARANCE } from '../utils/themePresets';
 import {
@@ -139,6 +151,8 @@ import {
   SUPER_ADMIN_EMAIL,
 } from '../services/firebase';
 import { FirebaseAuthBanner } from './FirebaseAuthBanner';
+import { DangerConfirmModal } from './DangerConfirmModal';
+import { PhotoLightbox } from './PhotoLightbox';
 
 interface AdminPanelProps {
   galleries: Gallery[];
@@ -198,22 +212,47 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [driveLinkPromptInput, setDriveLinkPromptInput] = useState('');
   const [isPortfolioExportOpen, setIsPortfolioExportOpen] = useState(false);
 
-  // Super Admin Database Tools State
+  // Super Admin Database Tools & Security Confirmation State
   const [dbStats, setDbStats] = useState<{ collections: DatabaseCollectionStat[]; totalDocs: number; totalBytes: number } | null>(null);
   const [isLoadingDbStats, setIsLoadingDbStats] = useState(false);
   const [isWipingDb, setIsWipingDb] = useState(false);
   const [superAdminActionModal, setSuperAdminActionModal] = useState<null | 'wipe' | 'factory-empty' | 'factory-demo'>(null);
-  const [superAdminConfirmText, setSuperAdminConfirmText] = useState('');
   const [superAdminFeedback, setSuperAdminFeedback] = useState<{ isError: boolean; message: string } | null>(null);
+  const [pendingDangerAction, setPendingDangerAction] = useState<
+    | null
+    | { type: 'category'; category: string }
+    | { type: 'user'; user: UserProfile }
+    | { type: 'clear-downloads' }
+    | { type: 'clear-favorites' }
+    | { type: 'reset-cms' }
+  >(null);
+  const [isProcessingDangerAction, setIsProcessingDangerAction] = useState(false);
+  const [copiedSectionRoute, setCopiedSectionRoute] = useState<string | null>(null);
+  const [copiedFavClientEmail, setCopiedFavClientEmail] = useState<string | null>(null);
+  const [copiedLightroomKey, setCopiedLightroomKey] = useState<string | null>(null);
+  const [sendingReminderGalleryId, setSendingReminderGalleryId] = useState<string | null>(null);
+  const [copiedReminderGalleryId, setCopiedReminderGalleryId] = useState<string | null>(null);
+  const [coverChangedPhotoId, setCoverChangedPhotoId] = useState<string | null>(null);
+
+  // Embedded Backend Lightbox Preview (so Descargas / Favoritos thumbnails return directly to the same Backend tab)
+  const [adminLightboxContext, setAdminLightboxContext] = useState<{
+    gallery: Gallery;
+    photoId: string;
+  } | null>(null);
+  const [adminLocalFavorites, setAdminLocalFavorites] = useState<string[]>(() => getFavorites());
 
   // Download Logs State
   const [downloadLogs, setDownloadLogs] = useState<DownloadLog[]>([]);
   const [downloadSearch, setDownloadSearch] = useState('');
   const [downloadFilterType, setDownloadFilterType] = useState<'todos' | 'zip' | 'single'>('todos');
+  const [downloadGalleryFilter, setDownloadGalleryFilter] = useState<string>('todas');
+  const [downloadClientFilter, setDownloadClientFilter] = useState<string>('todos');
 
   // Favorites Logs State
   const [favoriteLogs, setFavoriteLogs] = useState<FavoriteLog[]>([]);
   const [favoriteSearch, setFavoriteSearch] = useState('');
+  const [favoriteGalleryFilter, setFavoriteGalleryFilter] = useState<string>('todas');
+  const [favoriteClientFilter, setFavoriteClientFilter] = useState<string>('todos');
 
   // Users & Collaborators State
   const [userList, setUserList] = useState<UserProfile[]>([]);
@@ -461,10 +500,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   const handleDeleteCategoryClick = (cat: string) => {
-    if (confirm(`¿Estás seguro de eliminar la categoría "${cat}"?`)) {
-      const updated = deleteCategory(cat);
-      setCategories(updated);
+    setPendingDangerAction({ type: 'category', category: cat });
+  };
+
+  const handleOpenAdminPhotoPreview = (gallery: Gallery, photoId?: string) => {
+    const resolvedId = photoId || gallery.photos[0]?.id;
+    if (!resolvedId) {
+      onPreviewGallery(gallery, photoId);
+      return;
     }
+    setAdminLightboxContext({ gallery, photoId: resolvedId });
+  };
+
+  const handleCopySectionLink = (tab: TenantTabRoute) => {
+    if (!activeTenant) return;
+    const url = getTenantSectionUrl(activeTenant, tab);
+    navigator.clipboard.writeText(url);
+    setCopiedSectionRoute(tab);
+    setTimeout(() => setCopiedSectionRoute(null), 2400);
   };
 
   const handleRenameCategorySubmit = (oldName: string) => {
@@ -749,6 +802,155 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     navigator.clipboard.writeText(text);
     setCopiedLinkForGallery(gallery.id);
     setTimeout(() => setCopiedLinkForGallery(null), 3500);
+  };
+
+  const buildGalleryExpirationReminderText = (gallery: Gallery): string => {
+    const exp = getGalleryExpirationStatus(gallery);
+    const directUrl = getGalleryShareUrl(gallery);
+    const brandLabel = cmsContent.general?.brandName || activeTenant?.brandName || 'StudioPhoto';
+    const clientGreeting = gallery.clientName?.trim() ? `Hola ${gallery.clientName.trim()}` : 'Hola';
+    const timingLabel = exp.isExpired
+      ? `finalizó su fecha límite el ${exp.formattedDate}`
+      : exp.daysRemaining === 0
+      ? `vence HOY (${exp.formattedDate})`
+      : exp.daysRemaining === 1
+      ? `vence MAÑANA (${exp.formattedDate})`
+      : `vence en ${exp.daysRemaining} días (el ${exp.formattedDate})`;
+    return `${clientGreeting}, te recordamos de ${brandLabel} que tu colección "${gallery.title}" ${timingLabel}.\n\nTe recomendamos descargar tus fotos en alta resolución o archivo .ZIP antes de que cierre la vigencia:\n🔗 ${directUrl}`;
+  };
+
+  const handleCopyExpirationReminder = (gallery: Gallery) => {
+    navigator.clipboard.writeText(buildGalleryExpirationReminderText(gallery));
+    setCopiedReminderGalleryId(gallery.id);
+    setTimeout(() => setCopiedReminderGalleryId(null), 2600);
+  };
+
+  const handleSendGalleryExpirationEmail = async (gallery: Gallery) => {
+    const clientEmail = (gallery.clientEmail || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clientEmail)) {
+      setGalleryActionFeedback({
+        isError: true,
+        message: `La colección "${gallery.title}" no tiene un correo del cliente configurado. Agrega su correo en Editar para enviar el aviso (si no se pone, no se envía).`,
+      });
+      return;
+    }
+
+    const exp = getGalleryExpirationStatus(gallery);
+    if (!exp.hasExpiration) {
+      setGalleryActionFeedback({
+        isError: true,
+        message: `Define primero una fecha de vigencia en "${gallery.title}" para enviar el recordatorio.`,
+      });
+      return;
+    }
+
+    setSendingReminderGalleryId(gallery.id);
+    setGalleryActionFeedback(null);
+
+    try {
+      let fbUser = auth?.currentUser;
+      if (!fbUser) {
+        fbUser = await signInWithGoogleAuth();
+      }
+      if (!fbUser) {
+        setGalleryActionFeedback({
+          isError: true,
+          message: 'Conecta tu cuenta de Google para autorizar el envío del correo al cliente.',
+        });
+        return;
+      }
+
+      const idToken = await fbUser.getIdToken();
+      const response = await fetch('/api/newsletter-digest', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Firebase-Id-Token': idToken,
+        },
+        body: JSON.stringify({
+          action: 'send_expiration_reminder',
+          galleryId: gallery.id,
+          tenantId,
+        }),
+      });
+
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setGalleryActionFeedback({
+          isError: true,
+          message:
+            'El envío automático de correos se ejecuta desde tu dominio publicado en Vercel (con SMTP configurado). Mientras tanto puedes usar el botón de WhatsApp o Copiar Aviso.',
+        });
+        return;
+      }
+
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.ok) {
+        setGalleryActionFeedback({
+          isError: true,
+          message: payload?.error || `No se pudo enviar el aviso (${response.status}).`,
+        });
+        return;
+      }
+
+      setGalleryActionFeedback({
+        isError: false,
+        message: `Aviso de vencimiento enviado por correo a ${payload.recipient || clientEmail} para "${gallery.title}".`,
+      });
+    } catch (err: any) {
+      setGalleryActionFeedback({
+        isError: true,
+        message: err?.message || 'Error al enviar el recordatorio por correo.',
+      });
+    } finally {
+      setSendingReminderGalleryId(null);
+    }
+  };
+
+  const extractCleanFilenames = (logs: FavoriteLog[]): string[] => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of logs) {
+      const raw = (item.photoTitle || item.photoId || '').trim();
+      if (!raw) continue;
+      const base = raw
+        .replace(/\.(jpe?g|png|webp|heic|raw|dng|cr2|cr3|nef|arw|orf|raf|mov|mp4)$/i, '')
+        .trim();
+      const finalName = base || raw;
+      if (!seen.has(finalName.toLowerCase())) {
+        seen.add(finalName.toLowerCase());
+        out.push(finalName);
+      }
+    }
+    return out;
+  };
+
+  const formatLightroomFilterString = (logs: FavoriteLog[]): string => {
+    return extractCleanFilenames(logs).join(', ');
+  };
+
+  const downloadCaptureOneTxt = (label: string, logs: FavoriteLog[]) => {
+    const names = extractCleanFilenames(logs);
+    const lightroomLine = names.join(', ');
+    const content = [
+      `SELECCIÓN DE FAVORITAS · ${studioName}`,
+      `Cliente / Filtro: ${label}`,
+      `Total archivos únicos: ${names.length}`,
+      '',
+      '--- FILTRO ADOBE LIGHTROOM (Biblioteca → Texto → Nombre de archivo → Contiene) ---',
+      lightroomLine,
+      '',
+      '--- LISTA CAPTURE ONE / ENTREGABLES (1 archivo por línea) ---',
+      ...names,
+      '',
+    ].join('\n');
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${studioName.replace(/[^a-z0-9]+/gi, '_')}_Lightroom_CaptureOne_${new Date().toISOString().split('T')[0]}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleSaveTenantDriveConfig = async () => {
@@ -1573,6 +1775,57 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           </div>
 
+          {activeTenant && (
+            <div className="p-4 rounded-2xl bg-[#141518] border border-white/10 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <span className="text-[10px] font-mono uppercase tracking-widest text-amber-400 flex items-center gap-1.5">
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>Enlaces Directos para Compartir tus Secciones</span>
+                </span>
+                <p className="text-xs text-zinc-400">
+                  Comparte el acceso completo a todas tus galerías (<code className="text-amber-300">/{activeTenant.slug}/galeria</code>), tu biografía o cotizaciones con 1 clic.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    { tab: 'galleries', label: 'Todas las Galerías (/galeria)' },
+                    { tab: 'biography', label: 'Biografía (/biografia)' },
+                    { tab: 'contact', label: 'Contacto (/contacto)' },
+                    { tab: 'portal', label: 'Portal PIN (/portal)' },
+                  ] as const
+                ).map(({ tab, label }) => {
+                  const isCopied = copiedSectionRoute === tab;
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => handleCopySectionLink(tab)}
+                      title={getTenantSectionUrl(activeTenant, tab)}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-mono border flex items-center gap-1.5 transition-all ${
+                        isCopied
+                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                          : 'bg-black/40 border-white/10 text-zinc-200 hover:border-amber-400/50 hover:text-amber-300'
+                      }`}
+                    >
+                      {isCopied ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Copiado</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3 text-amber-400" />
+                          <span>{label}</span>
+                        </>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {galleryActionFeedback && (
             <div
               className={`p-4 rounded-2xl text-xs flex items-center justify-between gap-3 ${
@@ -1636,7 +1889,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 ? 'Privada · Oculta'
                                 : gallery.privateVisibility === 'blurred'
                                 ? 'Privada · Difuminada'
-                                : 'Privada · Slide 5 fotos'}
+                                : 'Privada · Slide 10 fotos'}
                             </span>
                           ) : (
                             <span className="text-[9px] font-mono uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-300">
@@ -1700,8 +1953,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       </div>
                     </div>
 
-                    {/* Drive Refresh Action Row */}
-                    <div className="px-4 pb-3">
+                    {/* Drive Refresh & Expiration Reminder Action Row */}
+                    <div className="px-4 pb-3 space-y-2">
                       <button
                         type="button"
                         disabled={isSyncingThis}
@@ -1718,6 +1971,97 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           {isSyncingThis ? 'Actualizando desde Drive...' : '🔄 Actualizar desde Drive'}
                         </span>
                       </button>
+
+                      {(() => {
+                        const exp = getGalleryExpirationStatus(gallery);
+                        if (!exp.hasExpiration) return null;
+                        const hasValidClientEmail = Boolean(
+                          gallery.clientEmail &&
+                            /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(gallery.clientEmail.trim())
+                        );
+                        const isSendingReminder = sendingReminderGalleryId === gallery.id;
+                        const isReminderCopied = copiedReminderGalleryId === gallery.id;
+                        const isUrgent =
+                          exp.isExpired || (exp.daysRemaining !== null && exp.daysRemaining <= 7);
+
+                        return (
+                          <div
+                            className={`p-2.5 rounded-xl border space-y-2 ${
+                              isUrgent
+                                ? 'bg-amber-500/10 border-amber-500/30'
+                                : 'bg-white/[0.02] border-white/10'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                              <span className={exp.isExpired ? 'text-rose-300 font-semibold' : 'text-amber-300'}>
+                                {exp.isExpired
+                                  ? 'Recordatorio de vencimiento'
+                                  : exp.daysRemaining === 0
+                                  ? '¡Vence hoy! Avisar al cliente'
+                                  : exp.daysRemaining === 1
+                                  ? 'Vence mañana · Avisar'
+                                  : `Faltan ${exp.daysRemaining} días`}
+                              </span>
+                              <span className="text-zinc-500 truncate max-w-[130px]" title={gallery.clientEmail || 'Sin correo'}>
+                                {hasValidClientEmail ? gallery.clientEmail : 'Sin correo'}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-1.5">
+                              <button
+                                type="button"
+                                disabled={!hasValidClientEmail || isSendingReminder}
+                                onClick={() => handleSendGalleryExpirationEmail(gallery)}
+                                title={
+                                  hasValidClientEmail
+                                    ? `Enviar aviso automático a ${gallery.clientEmail}`
+                                    : 'Sin correo en la colección (si no se agrega, no se envía)'
+                                }
+                                className={`py-1.5 px-2 rounded-lg text-[10px] font-mono flex items-center justify-center gap-1 border transition-colors ${
+                                  hasValidClientEmail
+                                    ? 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/35 text-sky-200'
+                                    : 'bg-black/30 border-white/5 text-zinc-600 cursor-not-allowed'
+                                }`}
+                              >
+                                <Send className={`w-3 h-3 ${isSendingReminder ? 'animate-pulse' : ''}`} />
+                                <span>{isSendingReminder ? '...' : 'Correo'}</span>
+                              </button>
+
+                              <a
+                                href={`https://wa.me/?text=${encodeURIComponent(
+                                  buildGalleryExpirationReminderText(gallery)
+                                )}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Abrir recordatorio listo en WhatsApp"
+                                className="py-1.5 px-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[10px] font-mono flex items-center justify-center gap-1 transition-colors"
+                              >
+                                <MessageCircle className="w-3 h-3" />
+                                <span>WhatsApp</span>
+                              </a>
+
+                              <button
+                                type="button"
+                                onClick={() => handleCopyExpirationReminder(gallery)}
+                                title="Copiar texto de recordatorio"
+                                className="py-1.5 px-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 text-[10px] font-mono flex items-center justify-center gap-1 transition-colors"
+                              >
+                                {isReminderCopied ? (
+                                  <>
+                                    <Check className="w-3 h-3 text-emerald-400" />
+                                    <span className="text-emerald-300">Listo</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3 h-3 text-amber-400" />
+                                    <span>Copiar</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     {/* Card footer buttons */}
@@ -1974,7 +2318,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               className="bg-[#181a1f] border border-zinc-700 rounded-lg px-2 py-1 text-[10px] font-mono text-zinc-200 focus:outline-none focus:border-amber-500"
                               title="Cómo mostrar esta galería privada en Colecciones"
                             >
-                              <option value="slide">Slide 5 fotos</option>
+                              <option value="slide">Slide hasta 10 fotos</option>
                               <option value="blurred">Portada difuminada</option>
                               <option value="hidden">Oculta (Solo Portal)</option>
                             </select>
@@ -2703,7 +3047,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
               <div>
                 <label className="block text-zinc-400 uppercase tracking-wider text-[10px] mb-1 font-mono">
-                  Correo del Cliente
+                  Correo del Cliente (Opcional · Avisos de Vigencia)
                 </label>
                 <input
                   type="email"
@@ -2712,6 +3056,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   placeholder="cliente@ejemplo.com"
                   className="w-full bg-[#181a1f] border border-zinc-800 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-amber-500"
                 />
+                <span className="text-[10px] text-zinc-500 mt-1 block">
+                  Solo se envía recordatorio automático antes de caducar si registras aquí su correo; si queda vacío, no se envía ningún correo.
+                </span>
               </div>
 
               <div>
@@ -2969,8 +3316,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     {[
                       {
                         id: 'slide' as PrivateGalleryVisibility,
-                        title: 'Slide de 5 fotos',
-                        desc: 'Muestra la colección en Colecciones rotando 5 fotos aleatorias y pide PIN al dar clic.',
+                        title: 'Slide de hasta 10 fotos',
+                        desc: 'Muestra la colección en Colecciones rotando hasta 10 fotos aleatorias y pide PIN al dar clic.',
                       },
                       {
                         id: 'blurred' as PrivateGalleryVisibility,
@@ -3020,7 +3367,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     <span>Fecha de Vigencia / Expiración de Descargas (Opcional)</span>
                   </p>
                   <p className="text-[11px] text-zinc-400 mt-0.5">
-                    Pasada esta fecha, el cliente podrá ver las muestras pero las descargas ZIP/originales quedarán bloqueadas automáticamente.
+                    Pasada esta fecha, el cliente podrá ver las muestras pero las descargas ZIP/originales quedarán bloqueadas automáticamente. Si la colección tiene correo de cliente asignado, recibirá avisos automáticos 7, 3, 1 y 0 días antes.
                   </p>
                 </div>
 
@@ -3343,24 +3690,44 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
           {/* Photos inside this gallery */}
           <div className="p-8 rounded-3xl bg-[#121316] border border-white/5 space-y-6">
-            <div className="flex items-center justify-between pb-4 border-b border-white/5">
-              <div>
-                <h4 className="font-editorial text-xl text-white">
-                  Fotografías en la Galería ({galleryForm.photos.length})
-                </h4>
-                <p className="text-xs text-zinc-400">
-                  Haz clic en cualquier imagen para fijarla como la miniatura / ícono principal de la carpeta.
-                </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/5">
+              <div className="flex items-center gap-3.5">
+                {galleryForm.coverPhotoUrl && (
+                  <div className="w-12 h-12 rounded-xl overflow-hidden border-2 border-amber-400/70 bg-black shrink-0">
+                    <img
+                      src={galleryForm.coverPhotoUrl}
+                      alt="Portada actual"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
+                <div>
+                  <h4 className="font-editorial text-xl text-white">
+                    Fotografías en la Galería ({galleryForm.photos.length})
+                  </h4>
+                  <p className="text-xs text-zinc-400">
+                    Pasa el cursor sobre cualquier fotografía y haz clic en <strong className="text-amber-300">Fijar como portada</strong> para definir la imagen destacada de la colección.
+                  </p>
+                </div>
               </div>
 
-              <button
-                type="button"
-                onClick={handleAddPhotoToForm}
-                className="flex items-center gap-1.5 px-4 py-2 bg-white/5 hover:bg-white/10 text-white rounded-xl text-xs uppercase tracking-wider border border-white/10"
-              >
-                <Plus className="w-3.5 h-3.5 text-amber-400" />
-                <span>Agregar Foto por URL</span>
-              </button>
+              <div className="flex items-center gap-2.5 shrink-0">
+                {coverChangedPhotoId && (
+                  <span className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-mono flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Portada actualizada</span>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleAddPhotoToForm}
+                  className="flex items-center gap-1.5 px-4 py-2 bg-white/5 hover:bg-white/10 text-white rounded-xl text-xs uppercase tracking-wider border border-white/10"
+                >
+                  <Plus className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Agregar Foto por URL</span>
+                </button>
+              </div>
             </div>
 
             {galleryForm.photos.length === 0 ? (
@@ -3373,19 +3740,38 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
                 {galleryForm.photos.map((photo, idx) => {
-                  const isCover = galleryForm.coverPhotoUrl === photo.url;
+                  const isCover =
+                    galleryForm.coverPhotoUrl === photo.url ||
+                    Boolean(photo.thumbnailUrl && galleryForm.coverPhotoUrl === photo.thumbnailUrl);
                   const isVideo = isVideoMedia(photo);
+                  const thumbSrc =
+                    getMediaThumbnailCandidates(photo, 400)[0] || photo.thumbnailUrl || photo.url;
+                  const selectAsCover = () => {
+                    setGalleryForm((prev) => ({ ...prev, coverPhotoUrl: photo.url }));
+                    setCoverChangedPhotoId(photo.id);
+                    setTimeout(() => setCoverChangedPhotoId((curr) => (curr === photo.id ? null : curr)), 2400);
+                  };
+
                   return (
                     <div
                       key={photo.id}
-                      className={`relative aspect-square rounded-xl overflow-hidden bg-zinc-900 border group ${
-                        isCover ? 'border-amber-400 ring-2 ring-amber-400/50' : 'border-white/10'
+                      onClick={selectAsCover}
+                      title={
+                        isCover
+                          ? 'Portada destacada actual'
+                          : `Clic para fijar "${photo.title || 'esta foto'}" como portada`
+                      }
+                      className={`relative aspect-square rounded-xl overflow-hidden bg-zinc-900 border group cursor-pointer transition-all ${
+                        isCover
+                          ? 'border-amber-400 ring-2 ring-amber-400/60 shadow-lg shadow-amber-500/15'
+                          : 'border-white/10 hover:border-amber-400/60'
                       }`}
                     >
                       <img
-                        src={photo.thumbnailUrl || photo.url}
-                        alt=""
-                        className="w-full h-full object-cover"
+                        src={thumbSrc}
+                        alt={photo.title || ''}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
 
                       {isVideo && (
@@ -3397,8 +3783,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       )}
 
                       {isCover && (
-                        <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-amber-500 text-black font-mono text-[9px] uppercase font-bold shadow">
-                          Ícono Portada
+                        <div className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md bg-amber-500 text-black font-mono text-[9px] uppercase font-bold shadow flex items-center gap-1">
+                          <Star className="w-2.5 h-2.5 fill-current" />
+                          <span>Portada</span>
                         </div>
                       )}
                       {isVideo && !isCover && (
@@ -3407,24 +3794,39 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         </div>
                       )}
 
-                      <div className="absolute inset-0 bg-black/70 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-2">
+                      <div className="absolute inset-0 bg-black/70 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex flex-col justify-between p-2">
                         <button
                           type="button"
-                          onClick={() => setGalleryForm({ ...galleryForm, coverPhotoUrl: photo.url })}
-                          className="text-[10px] uppercase font-mono text-amber-300 hover:underline"
-                        >
-                          Usar de portada
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const filtered = galleryForm.photos.filter((_, i) => i !== idx);
-                            setGalleryForm({ ...galleryForm, photos: filtered });
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            selectAsCover();
                           }}
-                          className="text-[10px] uppercase font-mono text-red-400 hover:underline self-end"
+                          className={`w-full py-1.5 px-2 rounded-lg text-[10px] uppercase font-mono font-semibold flex items-center justify-center gap-1 transition-colors ${
+                            isCover
+                              ? 'bg-amber-500 text-black'
+                              : 'bg-amber-500/20 hover:bg-amber-500 hover:text-black text-amber-300 border border-amber-400/50'
+                          }`}
                         >
-                          Quitar
+                          <Star className={`w-3 h-3 ${isCover ? 'fill-current' : ''}`} />
+                          <span>{isCover ? 'Portada actual' : 'Fijar portada'}</span>
                         </button>
+
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[9px] text-zinc-300 truncate max-w-[75px]">
+                            {photo.title}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const filtered = galleryForm.photos.filter((_, i) => i !== idx);
+                              setGalleryForm({ ...galleryForm, photos: filtered });
+                            }}
+                            className="px-1.5 py-0.5 rounded bg-red-950/80 hover:bg-red-900 text-[9px] uppercase font-mono text-red-300"
+                          >
+                            Quitar
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -3531,7 +3933,46 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       )}
 
       {/* TAB 7: DOWNLOADS & CLIENT REGISTRATION LOG */}
-      {activeTab === 'downloads' && (
+      {activeTab === 'downloads' && (() => {
+        const distinctDownloadGalleries = Array.from(
+          new Set(downloadLogs.map((d) => d.galleryTitle).filter(Boolean))
+        ).sort((a, b) => a.localeCompare(b));
+        const distinctDownloadClients = Array.from(
+          new Map(
+            downloadLogs.map((d) => [d.userEmail.toLowerCase(), `${d.userName} (${d.userEmail})`])
+          ).entries()
+        );
+        const filteredDownloadLogs = downloadLogs.filter((log) => {
+          if (downloadFilterType !== 'todos' && log.type !== downloadFilterType) {
+            return false;
+          }
+          if (downloadGalleryFilter !== 'todas' && log.galleryTitle !== downloadGalleryFilter) {
+            return false;
+          }
+          if (
+            downloadClientFilter !== 'todos' &&
+            log.userEmail.toLowerCase() !== downloadClientFilter
+          ) {
+            return false;
+          }
+          if (!downloadSearch.trim()) return true;
+          const q = downloadSearch.toLowerCase();
+          return (
+            log.userName.toLowerCase().includes(q) ||
+            log.userEmail.toLowerCase().includes(q) ||
+            (log.userPhone && log.userPhone.includes(q)) ||
+            log.galleryTitle.toLowerCase().includes(q) ||
+            (log.photoTitle && log.photoTitle.toLowerCase().includes(q))
+          );
+        });
+        const hasActiveDownloadFilters = Boolean(
+          downloadSearch.trim() ||
+            downloadFilterType !== 'todos' ||
+            downloadGalleryFilter !== 'todas' ||
+            downloadClientFilter !== 'todos'
+        );
+
+        return (
         <div className="space-y-6 animate-fadeIn">
           {/* Header */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-white/5">
@@ -3552,8 +3993,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  const source = filteredDownloadLogs.length > 0 ? filteredDownloadLogs : downloadLogs;
                   const headers = 'Fecha,Cliente,Email,Telefono,Galeria,Tipo,Archivo\n';
-                  const rows = downloadLogs
+                  const rows = source
                     .map((d) =>
                       `"${new Date(d.timestamp).toLocaleString('es-MX')}","${d.userName}","${d.userEmail}","${d.userPhone || ''}","${d.galleryTitle}","${d.type === 'zip' ? 'Colección ZIP' : 'Foto Individual'}","${d.photoTitle || ''}"`
                     )
@@ -3562,7 +4004,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   const url = URL.createObjectURL(blob);
                   const a = document.createElement('a');
                   a.href = url;
-                  a.download = `LenteAbiertoMX_RegistroDescargas_${new Date().toISOString().split('T')[0]}.csv`;
+                  a.download = `${studioName.replace(/[^a-z0-9]+/gi, '_')}_RegistroDescargas_${new Date().toISOString().split('T')[0]}.csv`;
                   a.click();
                   URL.revokeObjectURL(url);
                 }}
@@ -3570,17 +4012,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-black text-xs font-semibold tracking-wider uppercase transition-all flex items-center gap-2"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Exportar CSV</span>
+                <span>{hasActiveDownloadFilters ? `Exportar Filtrados (${filteredDownloadLogs.length})` : 'Exportar CSV'}</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm('¿Seguro que deseas vaciar el historial de descargas?')) {
-                    clearDownloadLogs();
-                    setDownloadLogs([]);
-                  }
-                }}
+                onClick={() => setPendingDangerAction({ type: 'clear-downloads' })}
                 disabled={downloadLogs.length === 0}
                 className="px-3.5 py-2 rounded-xl bg-red-950/30 hover:bg-red-900/40 disabled:opacity-40 text-red-300 border border-red-500/20 text-xs tracking-wider uppercase transition-all flex items-center gap-1.5"
               >
@@ -3631,33 +4068,94 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           </div>
 
-          {/* Search & Filter Bar */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 bg-[#141518] rounded-2xl border border-white/5">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={downloadSearch}
-                onChange={(e) => setDownloadSearch(e.target.value)}
-                placeholder="Buscar por nombre, correo, teléfono o nombre de galería..."
-                className="w-full pl-10 pr-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500"
-              />
+          {/* Search & Multi-Filter Bar (Galería + Cliente + Tipo) */}
+          <div className="p-3 bg-[#141518] rounded-2xl border border-white/5 space-y-3">
+            <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={downloadSearch}
+                  onChange={(e) => setDownloadSearch(e.target.value)}
+                  placeholder="Buscar por nombre, correo, teléfono o nombre de galería..."
+                  className="w-full pl-10 pr-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 lg:w-auto">
+                <div className="relative">
+                  <Filter className="w-3.5 h-3.5 text-amber-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    value={downloadGalleryFilter}
+                    onChange={(e) => setDownloadGalleryFilter(e.target.value)}
+                    aria-label="Filtrar descargas por galería"
+                    className="w-full sm:w-48 pl-8 pr-3 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-zinc-200 focus:outline-none focus:border-amber-500"
+                  >
+                    <option value="todas">Todas las galerías</option>
+                    {distinctDownloadGalleries.map((galTitle) => (
+                      <option key={galTitle} value={galTitle}>
+                        {galTitle}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="relative">
+                  <Users className="w-3.5 h-3.5 text-cyan-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    value={downloadClientFilter}
+                    onChange={(e) => setDownloadClientFilter(e.target.value)}
+                    aria-label="Filtrar descargas por cliente"
+                    className="w-full sm:w-48 pl-8 pr-3 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-zinc-200 focus:outline-none focus:border-amber-500"
+                  >
+                    <option value="todos">Todos los clientes</option>
+                    {distinctDownloadClients.map(([email, label]) => (
+                      <option key={email} value={email}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
             </div>
 
-            <div className="flex items-center gap-1.5 font-mono text-[11px]">
-              {(['todos', 'zip', 'single'] as const).map((filter) => (
-                <button
-                  key={filter}
-                  onClick={() => setDownloadFilterType(filter)}
-                  className={`px-3 py-1.5 rounded-lg uppercase tracking-wider transition-colors ${
-                    downloadFilterType === filter
-                      ? 'bg-amber-500 text-black font-semibold'
-                      : 'bg-white/5 text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  {filter === 'todos' ? 'Todos' : filter === 'zip' ? 'Solo ZIP' : 'Solo Fotos'}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/5">
+              <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                {(['todos', 'zip', 'single'] as const).map((filter) => (
+                  <button
+                    key={filter}
+                    type="button"
+                    onClick={() => setDownloadFilterType(filter)}
+                    className={`px-3 py-1.5 rounded-lg uppercase tracking-wider transition-colors ${
+                      downloadFilterType === filter
+                        ? 'bg-amber-500 text-black font-semibold'
+                        : 'bg-white/5 text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {filter === 'todos' ? 'Todos' : filter === 'zip' ? 'Solo ZIP' : 'Solo Fotos'}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-3 text-[11px] font-mono text-zinc-400">
+                <span>
+                  Mostrando <strong className="text-white">{filteredDownloadLogs.length}</strong> de {downloadLogs.length}
+                </span>
+                {hasActiveDownloadFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDownloadSearch('');
+                      setDownloadFilterType('todos');
+                      setDownloadGalleryFilter('todas');
+                      setDownloadClientFilter('todos');
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-amber-300 border border-white/10 uppercase text-[10px]"
+                  >
+                    Limpiar filtros
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -3669,6 +4167,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <p className="text-xs text-zinc-500 mt-1 max-w-md mx-auto leading-relaxed">
                 Cada vez que un cliente descargue una fotografía o la galería completa en ZIP, su nombre, correo válido y teléfono quedarán registrados aquí automáticamente.
               </p>
+            </div>
+          ) : filteredDownloadLogs.length === 0 ? (
+            <div className="text-center py-14 bg-white/[0.02] border border-white/5 rounded-2xl p-6 space-y-2">
+              <p className="text-sm text-zinc-300">No hay descargas que coincidan con estos filtros.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setDownloadSearch('');
+                  setDownloadFilterType('todos');
+                  setDownloadGalleryFilter('todas');
+                  setDownloadClientFilter('todos');
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-mono uppercase"
+              >
+                Restablecer filtros
+              </button>
             </div>
           ) : (
             <div className="bg-[#121316] rounded-2xl border border-white/5 overflow-hidden shadow-xl">
@@ -3687,21 +4201,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/5">
-                    {downloadLogs
-                      .filter((log) => {
-                        if (downloadFilterType !== 'todos' && log.type !== downloadFilterType) {
-                          return false;
-                        }
-                        if (!downloadSearch.trim()) return true;
-                        const q = downloadSearch.toLowerCase();
-                        return (
-                          log.userName.toLowerCase().includes(q) ||
-                          log.userEmail.toLowerCase().includes(q) ||
-                          (log.userPhone && log.userPhone.includes(q)) ||
-                          log.galleryTitle.toLowerCase().includes(q) ||
-                          (log.photoTitle && log.photoTitle.toLowerCase().includes(q))
-                        );
-                      })
+                    {filteredDownloadLogs
                       .map((log) => {
                         const matchedGallery = galleries.find(
                           (g) => g.id === log.galleryId || g.title === log.galleryTitle
@@ -3711,12 +4211,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             (log.photoId && p.id === log.photoId) ||
                             (log.photoTitle && p.title === log.photoTitle)
                         );
-                        const thumbUrl =
-                          log.photoThumbnailUrl ||
-                          log.photoUrl ||
-                          matchedPhoto?.thumbnailUrl ||
-                          matchedPhoto?.url ||
-                          matchedGallery?.coverPhotoUrl;
+                        const thumbUrl = matchedPhoto
+                          ? getMediaThumbnailCandidates(matchedPhoto, 400)[0] ||
+                            log.photoThumbnailUrl ||
+                            log.photoUrl
+                          : log.photoThumbnailUrl || log.photoUrl || matchedGallery?.coverPhotoUrl;
                         const targetPhotoId =
                           log.type === 'single' ? matchedPhoto?.id || log.photoId : undefined;
                         const dateObj = new Date(log.timestamp);
@@ -3738,12 +4237,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                   type="button"
                                   disabled={!matchedGallery}
                                   onClick={() =>
-                                    matchedGallery && onPreviewGallery(matchedGallery, targetPhotoId)
+                                    matchedGallery &&
+                                    (targetPhotoId
+                                      ? handleOpenAdminPhotoPreview(matchedGallery, targetPhotoId)
+                                      : onPreviewGallery(matchedGallery))
                                   }
                                   title={
                                     matchedGallery
                                       ? log.type === 'single'
-                                        ? `Ver "${log.photoTitle || 'foto'}" dentro de ${matchedGallery.title}`
+                                        ? `Vista rápida de "${log.photoTitle || 'foto'}" (regresa aquí a Descargas al cerrar)`
                                         : `Abrir galería ${matchedGallery.title}`
                                       : 'Galería no disponible'
                                   }
@@ -3756,6 +4258,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                   <img
                                     src={thumbUrl}
                                     alt={log.photoTitle || log.galleryTitle}
+                                    referrerPolicy="no-referrer"
                                     className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110"
                                   />
                                   {matchedGallery && (
@@ -3852,9 +4355,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               {matchedGallery ? (
                                 <button
                                   type="button"
-                                  onClick={() => onPreviewGallery(matchedGallery, targetPhotoId)}
+                                  onClick={() =>
+                                    targetPhotoId
+                                      ? handleOpenAdminPhotoPreview(matchedGallery, targetPhotoId)
+                                      : onPreviewGallery(matchedGallery)
+                                  }
                                   className="text-left text-zinc-300 hover:text-amber-400 transition-colors truncate block w-full underline-offset-2 hover:underline"
-                                  title={`Ver ${log.photoTitle || 'fotografía'} en la galería`}
+                                  title={`Ver ${log.photoTitle || 'fotografía'} (regresa a Descargas al cerrar)`}
                                 >
                                   {log.photoTitle || 'Colección Completa'}
                                 </button>
@@ -3873,32 +4380,101 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* TAB 8: CLIENT FAVORITES TRACKING (SELECCIÓN PARA ÁLBUM Y VENTA) */}
-      {activeTab === 'favorites' && (
+      {activeTab === 'favorites' && (() => {
+        const distinctFavGalleries = Array.from(
+          new Set(favoriteLogs.map((f) => f.galleryTitle).filter(Boolean))
+        ).sort((a, b) => a.localeCompare(b));
+        const distinctFavClients = Array.from(
+          new Map(
+            favoriteLogs.map((f) => [f.userEmail.toLowerCase(), `${f.userName} (${f.userEmail})`])
+          ).entries()
+        );
+        const filteredFavoriteLogs = favoriteLogs.filter((fav) => {
+          if (favoriteGalleryFilter !== 'todas' && fav.galleryTitle !== favoriteGalleryFilter) {
+            return false;
+          }
+          if (
+            favoriteClientFilter !== 'todos' &&
+            fav.userEmail.toLowerCase() !== favoriteClientFilter
+          ) {
+            return false;
+          }
+          if (!favoriteSearch.trim()) return true;
+          const q = favoriteSearch.toLowerCase();
+          return (
+            fav.userEmail.toLowerCase().includes(q) ||
+            fav.userName.toLowerCase().includes(q) ||
+            (fav.userPhone && fav.userPhone.includes(q)) ||
+            fav.galleryTitle.toLowerCase().includes(q) ||
+            fav.photoTitle.toLowerCase().includes(q)
+          );
+        });
+        const groupedFavEmails = Array.from(
+          new Set(filteredFavoriteLogs.map((f) => f.userEmail.toLowerCase()))
+        );
+        const hasActiveFavFilters = Boolean(
+          favoriteSearch.trim() ||
+            favoriteGalleryFilter !== 'todas' ||
+            favoriteClientFilter !== 'todos'
+        );
+
+        return (
         <div className="space-y-6 animate-fadeIn">
           {/* Header */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-white/5">
             <div>
               <div className="flex items-center gap-2 text-rose-400 text-xs font-mono uppercase tracking-widest mb-1">
                 <Heart className="w-4 h-4 fill-rose-400 text-rose-400" />
-                <span>Selección para Álbum Físico & Edición</span>
+                <span>Selección para Álbum, Lightroom & Capture One</span>
               </div>
               <h3 className="font-editorial text-2xl sm:text-3xl text-white">
                 Favoritos Seleccionados por Clientes
               </h3>
               <p className="text-xs text-zinc-400 mt-1">
-                Conoce exactamente qué fotografías eligieron tus clientes con el corazón ❤️ para maquilar su álbum impreso, retoque de piel o ventas adicionales.
+                Filtra por galería o cliente y copia la lista lista para Adobe Lightroom o Capture One con 1 clic.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={filteredFavoriteLogs.length === 0}
+                onClick={() => {
+                  const str = formatLightroomFilterString(filteredFavoriteLogs);
+                  navigator.clipboard.writeText(str);
+                  setCopiedLightroomKey('__all__');
+                  setTimeout(() => setCopiedLightroomKey(null), 2600);
+                }}
+                title="Copia nombres separados por coma para pegar en el Filtro de Texto de Adobe Lightroom (Contiene)"
+                className={`px-3.5 py-2 rounded-xl border text-xs font-semibold tracking-wider uppercase transition-all flex items-center gap-1.5 disabled:opacity-40 ${
+                  copiedLightroomKey === '__all__'
+                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                    : 'bg-amber-500 hover:bg-amber-400 border-amber-400 text-black'
+                }`}
+              >
+                {copiedLightroomKey === '__all__' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Copiado Lightroom</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Lightroom ({extractCleanFilenames(filteredFavoriteLogs).length})</span>
+                  </>
+                )}
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
+                  const source = filteredFavoriteLogs.length > 0 ? filteredFavoriteLogs : favoriteLogs;
                   const headers = 'Fecha,Cliente,Email,Telefono,Galeria,FotoTitulo,FotoUrl\n';
-                  const rows = favoriteLogs
+                  const rows = source
                     .map((f) =>
                       `"${new Date(f.timestamp).toLocaleString('es-MX')}","${f.userName}","${f.userEmail}","${f.userPhone || ''}","${f.galleryTitle}","${f.photoTitle}","${f.photoUrl}"`
                     )
@@ -3915,17 +4491,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white text-xs font-semibold tracking-wider uppercase transition-all flex items-center gap-2 shadow-lg shadow-rose-600/20"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Exportar CSV</span>
+                <span>CSV</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm('¿Seguro que deseas vaciar el historial de favoritos?')) {
-                    clearFavoriteLogs();
-                    setFavoriteLogs([]);
-                  }
-                }}
+                onClick={() => setPendingDangerAction({ type: 'clear-favorites' })}
                 disabled={favoriteLogs.length === 0}
                 className="px-3.5 py-2 rounded-xl bg-red-950/30 hover:bg-red-900/40 disabled:opacity-40 text-red-300 border border-red-500/20 text-xs tracking-wider uppercase transition-all flex items-center gap-1.5"
               >
@@ -3952,7 +4523,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <div className="text-3xl font-editorial text-rose-400">
                 {new Set(favoriteLogs.map((f) => f.userEmail.toLowerCase())).size}
               </div>
-              <span className="text-[11px] text-zinc-500 mt-1 block">Listas listas para entrega</span>
+              <span className="text-[11px] text-zinc-500 mt-1 block">Listas para álbum o retoque</span>
             </div>
 
             <div className="p-5 rounded-2xl bg-[#141518] border border-white/5">
@@ -3968,18 +4539,75 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           </div>
 
-          {/* Search bar */}
-          <div className="p-3 bg-[#141518] rounded-2xl border border-white/5">
-            <div className="relative">
-              <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={favoriteSearch}
-                onChange={(e) => setFavoriteSearch(e.target.value)}
-                placeholder="Buscar por cliente, correo o nombre de galería..."
-                className="w-full pl-10 pr-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-rose-500"
-              />
+          {/* Search & Gallery/Client Filters */}
+          <div className="p-3 bg-[#141518] rounded-2xl border border-white/5 space-y-2.5">
+            <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={favoriteSearch}
+                  onChange={(e) => setFavoriteSearch(e.target.value)}
+                  placeholder="Buscar por cliente, correo, archivo o nombre de galería..."
+                  className="w-full pl-10 pr-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-rose-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 lg:w-auto">
+                <div className="relative">
+                  <Filter className="w-3.5 h-3.5 text-amber-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    value={favoriteGalleryFilter}
+                    onChange={(e) => setFavoriteGalleryFilter(e.target.value)}
+                    aria-label="Filtrar favoritos por galería"
+                    className="w-full sm:w-48 pl-8 pr-3 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-zinc-200 focus:outline-none focus:border-rose-500"
+                  >
+                    <option value="todas">Todas las galerías</option>
+                    {distinctFavGalleries.map((galTitle) => (
+                      <option key={galTitle} value={galTitle}>
+                        {galTitle}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="relative">
+                  <Users className="w-3.5 h-3.5 text-rose-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    value={favoriteClientFilter}
+                    onChange={(e) => setFavoriteClientFilter(e.target.value)}
+                    aria-label="Filtrar favoritos por cliente"
+                    className="w-full sm:w-48 pl-8 pr-3 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-zinc-200 focus:outline-none focus:border-rose-500"
+                  >
+                    <option value="todos">Todos los clientes</option>
+                    {distinctFavClients.map(([email, label]) => (
+                      <option key={email} value={email}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
             </div>
+
+            {hasActiveFavFilters && (
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/5 text-[11px] font-mono text-zinc-400">
+                <span>
+                  Mostrando <strong className="text-white">{filteredFavoriteLogs.length}</strong> de {favoriteLogs.length} favoritas
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFavoriteSearch('');
+                    setFavoriteGalleryFilter('todas');
+                    setFavoriteClientFilter('todos');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-rose-300 border border-white/10 uppercase text-[10px]"
+                >
+                  Limpiar filtros
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Grouped by Client Lists */}
@@ -3991,30 +4619,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 Cuando tus clientes entren a sus galerías y presionen el corazón ❤️ en las fotos que más les gusten, aquí se creará automáticamente su lista para que prepares su álbum físico o impresiones.
               </p>
             </div>
+          ) : groupedFavEmails.length === 0 ? (
+            <div className="text-center py-14 bg-white/[0.02] border border-white/5 rounded-2xl p-6 space-y-2">
+              <p className="text-sm text-zinc-300">No hay favoritas que coincidan con los filtros seleccionados.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setFavoriteSearch('');
+                  setFavoriteGalleryFilter('todas');
+                  setFavoriteClientFilter('todos');
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-mono uppercase"
+              >
+                Restablecer filtros
+              </button>
+            </div>
           ) : (
             <div className="space-y-6">
-              {/* Group favorites by userEmail */}
-              {Array.from(new Set(favoriteLogs.map((f) => f.userEmail.toLowerCase())))
-                .filter((email) => {
-                  if (!favoriteSearch.trim()) return true;
-                  const q = favoriteSearch.toLowerCase();
-                  const clientLogs = favoriteLogs.filter((f) => f.userEmail.toLowerCase() === email);
-                  return (
-                    email.includes(q) ||
-                    clientLogs.some(
-                      (l) =>
-                        l.userName.toLowerCase().includes(q) ||
-                        (l.userPhone && l.userPhone.includes(q)) ||
-                        l.galleryTitle.toLowerCase().includes(q)
-                    )
-                  );
-                })
-                .map((clientEmail) => {
-                  const clientFavs = favoriteLogs.filter(
+              {groupedFavEmails.map((clientEmail) => {
+                  const clientFavs = filteredFavoriteLogs.filter(
                     (f) => f.userEmail.toLowerCase() === clientEmail
                   );
                   const firstLog = clientFavs[0];
                   const photoTitlesList = clientFavs.map((f, idx) => `${idx + 1}. ${f.photoTitle}`).join('\n');
+                  const lightroomFilterStr = formatLightroomFilterString(clientFavs);
+                  const isLrCopied = copiedLightroomKey === clientEmail;
 
                   return (
                     <div
@@ -4060,14 +4689,67 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              navigator.clipboard.writeText(photoTitlesList);
-                              alert(`Se copiaron al portapapeles ${clientFavs.length} títulos de fotos para tu software de edición o laboratorio de impresión.`);
+                              navigator.clipboard.writeText(lightroomFilterStr);
+                              setCopiedLightroomKey(clientEmail);
+                              setTimeout(() => setCopiedLightroomKey(null), 2600);
                             }}
-                            className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-200 border border-white/10 text-xs font-mono flex items-center gap-1.5 transition-colors"
-                            title="Copiar lista de fotos seleccionadas"
+                            title="Copiar nombres separados por coma para pegar en Adobe Lightroom (Filtro Texto → Nombre de archivo → Contiene)"
+                            className={`px-3 py-1.5 rounded-xl border text-xs font-mono flex items-center gap-1.5 transition-colors ${
+                              isLrCopied
+                                ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-300'
+                                : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/35 text-amber-300'
+                            }`}
                           >
-                            <Copy className="w-3.5 h-3.5 text-amber-400" />
-                            <span>Copiar Lista ({clientFavs.length})</span>
+                            {isLrCopied ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                <span>Lightroom Copiado</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>Lightroom (,)</span>
+                              </>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadCaptureOneTxt(`${firstLog.userName} (${firstLog.galleryTitle})`, clientFavs)
+                            }
+                            title="Descargar archivo .TXT con formato Adobe Lightroom y Capture One"
+                            className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-200 border border-white/10 text-xs font-mono flex items-center gap-1.5 transition-colors"
+                          >
+                            <FileDown className="w-3.5 h-3.5 text-sky-400" />
+                            <span>.TXT</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(photoTitlesList);
+                              setCopiedFavClientEmail(clientEmail);
+                              setTimeout(() => setCopiedFavClientEmail(null), 2600);
+                            }}
+                            className={`px-3 py-1.5 rounded-xl border text-xs font-mono flex items-center gap-1.5 transition-colors ${
+                              copiedFavClientEmail === clientEmail
+                                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                : 'bg-white/5 hover:bg-white/10 text-zinc-200 border-white/10'
+                            }`}
+                            title="Copiar lista numerada de fotos seleccionadas"
+                          >
+                            {copiedFavClientEmail === clientEmail ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                <span>Lista Copiada ({clientFavs.length})</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5 text-amber-400" />
+                                <span>Lista ({clientFavs.length})</span>
+                              </>
+                            )}
                           </button>
 
                           {firstLog.userPhone && (
@@ -4092,15 +4774,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           const matchedGallery = galleries.find(
                             (g) => g.id === fav.galleryId || g.title === fav.galleryTitle
                           );
+                          const matchedPhoto = matchedGallery?.photos.find(
+                            (p) =>
+                              p.id === fav.photoId ||
+                              (fav.photoTitle && p.title === fav.photoTitle)
+                          );
+                          const thumbSrc = matchedPhoto
+                            ? getMediaThumbnailCandidates(matchedPhoto, 600)[0] ||
+                              fav.photoThumbnailUrl ||
+                              fav.photoUrl
+                            : fav.photoThumbnailUrl || fav.photoUrl;
                           return (
                             <div
                               key={fav.id}
                               onClick={() =>
-                                matchedGallery && onPreviewGallery(matchedGallery, fav.photoId)
+                                matchedGallery &&
+                                handleOpenAdminPhotoPreview(matchedGallery, matchedPhoto?.id || fav.photoId)
                               }
                               title={
                                 matchedGallery
-                                  ? `Ver "${fav.photoTitle}" en ${matchedGallery.title}`
+                                  ? `Vista rápida de "${fav.photoTitle}" (regresa aquí a Favoritos al cerrar)`
                                   : fav.photoTitle
                               }
                               className={`group relative aspect-square rounded-xl overflow-hidden bg-black/60 border border-white/5 hover:border-rose-500/50 shadow-md transition-all ${
@@ -4108,8 +4801,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               }`}
                             >
                               <img
-                                src={fav.photoThumbnailUrl || fav.photoUrl}
+                                src={thumbSrc}
                                 alt={fav.photoTitle}
+                                referrerPolicy="no-referrer"
                                 className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                               />
                               <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity p-2 flex flex-col justify-between">
@@ -4148,7 +4842,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* TAB 9: SITE CMS / CUSTOMIZATION */}
       {activeTab === 'siteCms' && (
@@ -4178,15 +4873,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
               <button
                 type="button"
-                onClick={async () => {
-                  if (window.confirm('¿Deseas restablecer todos los textos y datos del sitio a sus valores originales?')) {
-                    const reset = resetSiteContent(Boolean(onSaveSiteContent));
-                    setCmsContent(reset);
-                    if (onSaveSiteContent) await onSaveSiteContent(reset);
-                    setCmsSaveSuccess(true);
-                    setTimeout(() => setCmsSaveSuccess(false), 2500);
-                  }
-                }}
+                onClick={() => setPendingDangerAction({ type: 'reset-cms' })}
                 className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white border border-white/10 text-xs font-mono uppercase tracking-wider transition-colors"
               >
                 Restablecer Predeterminados
@@ -6583,17 +7270,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           {!isMainPhotographer ? (
                             <button
                               type="button"
-                              onClick={() => {
-                                if (confirm(`¿Eliminar al usuario ${u.name}?`)) {
-                                  deleteUser(u.id);
-                                  setUserList(getStoredUsers());
-                                  setUserFeedback({
-                                    isError: false,
-                                    message: `Usuario ${u.name} eliminado.`,
-                                  });
-                                  setTimeout(() => setUserFeedback(null), 3000);
-                                }
-                              }}
+                              onClick={() => setPendingDangerAction({ type: 'user', user: u })}
                               className="p-1.5 px-2.5 rounded-lg bg-red-950/30 hover:bg-red-900/40 text-red-400 hover:text-red-300 border border-red-500/20 text-xs flex items-center gap-1 transition-colors"
                               title="Eliminar usuario"
                             >
@@ -7305,10 +7982,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setSuperAdminConfirmText('');
-                      setSuperAdminActionModal('wipe');
-                    }}
+                    onClick={() => setSuperAdminActionModal('wipe')}
                     className="w-full py-2.5 px-4 rounded-xl bg-red-600/20 hover:bg-red-600/35 border border-red-500/40 text-red-200 text-xs font-mono uppercase tracking-wider transition-colors"
                   >
                     Vaciar Firestore
@@ -7324,10 +7998,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setSuperAdminConfirmText('');
-                      setSuperAdminActionModal('factory-empty');
-                    }}
+                    onClick={() => setSuperAdminActionModal('factory-empty')}
                     className="w-full py-2.5 px-4 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-xs font-mono uppercase tracking-wider transition-colors"
                   >
                     Restablecer sin Demos
@@ -7343,10 +8014,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setSuperAdminConfirmText('');
-                      setSuperAdminActionModal('factory-demo');
-                    }}
+                    onClick={() => setSuperAdminActionModal('factory-demo')}
                     className="w-full py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-mono uppercase tracking-wider transition-colors"
                   >
                     Restablecer Completo
@@ -7369,44 +8037,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         />
       )}
 
-      {/* MODAL: CONFIRM GALLERY DELETE (FREES FIRESTORE SPACE) */}
-      {galleryToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
-          <div className="w-full max-w-md bg-[#141518] border border-red-500/30 rounded-3xl p-6 space-y-5 shadow-2xl">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-full bg-red-500/15 border border-red-500/30 flex items-center justify-center text-red-400 shrink-0">
-                <Trash2 className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="font-editorial text-xl text-white">Eliminar Galería</h4>
-                <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
-                  Se eliminará <strong className="text-white">"{galleryToDelete.title}"</strong> ({galleryToDelete.photos.length} fotos) y se liberará inmediatamente su espacio en Firestore. Tus archivos originales en Google Drive permanecen intactos.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <button
-                type="button"
-                disabled={isDeletingGallery}
-                onClick={() => setGalleryToDelete(null)}
-                className="px-4 py-2 rounded-xl text-xs font-mono uppercase text-zinc-400 hover:text-white"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={isDeletingGallery}
-                onClick={handleConfirmDeleteGallery}
-                className="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold uppercase tracking-wider flex items-center gap-2 disabled:opacity-50"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>{isDeletingGallery ? 'Eliminando...' : 'Eliminar y Liberar BD'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* MODAL: CONFIRM GALLERY DELETE WITH SECURITY WORD + CAPTCHA */}
+      <DangerConfirmModal
+        isOpen={Boolean(galleryToDelete)}
+        onClose={() => setGalleryToDelete(null)}
+        onConfirm={handleConfirmDeleteGallery}
+        title="Eliminar Galería"
+        description={
+          galleryToDelete ? (
+            <>
+              Se eliminará <strong className="text-white">&ldquo;{galleryToDelete.title}&rdquo;</strong> ({galleryToDelete.photos.length} fotos) y se liberará inmediatamente su espacio en Firestore. Tus archivos originales en Google Drive permanecen intactos.
+            </>
+          ) : null
+        }
+        confirmLabel="Eliminar y Liberar BD"
+        requiredWord="ELIMINAR"
+        requireCaptcha={true}
+        tone="danger"
+        isLoading={isDeletingGallery}
+      />
 
       {/* MODAL: LINK GOOGLE DRIVE FOLDER TO EXISTING GALLERY */}
       {driveLinkPromptGallery && (
@@ -7463,114 +8112,168 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </div>
       )}
 
-      {/* MODAL: SUPER ADMIN WIPE / FACTORY RESET CONFIRMATION */}
-      {superAdminActionModal && isSuperAdmin && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
-          <div className="w-full max-w-md bg-[#141518] border border-red-500/40 rounded-3xl p-6 space-y-5 shadow-2xl">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-full bg-red-500/20 border border-red-500/40 flex items-center justify-center text-red-400 shrink-0">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="font-editorial text-xl text-white">
-                  {superAdminActionModal === 'wipe'
-                    ? 'Confirmar Vaciado de Base de Datos'
-                    : superAdminActionModal === 'factory-empty'
-                    ? 'Confirmar Restablecimiento (Sin Demos)'
-                    : 'Confirmar Restablecimiento Completo'}
-                </h4>
-                <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
-                  Esta acción modificará Firestore de forma inmediata y no se puede deshacer. Escribe <code className="text-red-300 font-mono font-bold">CONFIRMAR</code> para continuar.
-                </p>
-              </div>
-            </div>
+      {/* MODAL: SUPER ADMIN WIPE / FACTORY RESET CONFIRMATION WITH SECURITY WORD + CAPTCHA */}
+      <DangerConfirmModal
+        isOpen={Boolean(superAdminActionModal && isSuperAdmin)}
+        onClose={() => setSuperAdminActionModal(null)}
+        onConfirm={async () => {
+          if (!superAdminActionModal) return;
+          setIsWipingDb(true);
+          setSuperAdminFeedback(null);
+          try {
+            if (superAdminActionModal === 'wipe') {
+              await wipeAllDatabaseCollectionsFromCloud();
+            } else if (superAdminActionModal === 'factory-empty') {
+              await factoryResetSiteInCloud(false);
+            } else {
+              await factoryResetSiteInCloud(true);
+            }
 
-            <input
-              type="text"
-              autoFocus
-              value={superAdminConfirmText}
-              onChange={(e) => setSuperAdminConfirmText(e.target.value)}
-              placeholder="Escribe CONFIRMAR"
-              className="w-full bg-[#181a1f] border border-red-500/40 focus:border-red-400 rounded-xl px-4 py-2.5 text-xs text-white font-mono uppercase focus:outline-none"
-            />
+            try {
+              localStorage.removeItem('lente_abierto_galleries_v2');
+              localStorage.removeItem('lente_abierto_inquiries_v2');
+              localStorage.removeItem('lente_abierto_download_logs_v1');
+              localStorage.removeItem('lente_abierto_favorite_logs_v1');
+              localStorage.removeItem('lente_abierto_users_v2');
+              localStorage.removeItem('lente_abierto_site_content_v2');
+              localStorage.removeItem('lente_abierto_categories_v1');
+            } catch {}
 
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <button
-                type="button"
-                disabled={isWipingDb}
-                onClick={() => {
-                  setSuperAdminActionModal(null);
-                  setSuperAdminConfirmText('');
-                }}
-                className="px-4 py-2 rounded-xl text-xs font-mono uppercase text-zinc-400 hover:text-white"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={isWipingDb || superAdminConfirmText.trim().toUpperCase() !== 'CONFIRMAR'}
-                onClick={async () => {
-                  setIsWipingDb(true);
-                  setSuperAdminFeedback(null);
-                  try {
-                    if (superAdminActionModal === 'wipe') {
-                      await wipeAllDatabaseCollectionsFromCloud();
-                    } else if (superAdminActionModal === 'factory-empty') {
-                      await factoryResetSiteInCloud(false);
-                    } else {
-                      await factoryResetSiteInCloud(true);
-                    }
+            const freshCms = resetSiteContent();
+            setCmsContent(freshCms);
+            if (onSaveSiteContent) {
+              await onSaveSiteContent(freshCms);
+            }
+            setInquiries([]);
+            setDownloadLogs([]);
+            setFavoriteLogs([]);
+            setUserList(getStoredUsers());
 
-                    try {
-                      localStorage.removeItem('lente_abierto_galleries_v2');
-                      localStorage.removeItem('lente_abierto_inquiries_v2');
-                      localStorage.removeItem('lente_abierto_download_logs_v1');
-                      localStorage.removeItem('lente_abierto_favorite_logs_v1');
-                      localStorage.removeItem('lente_abierto_users_v2');
-                      localStorage.removeItem('lente_abierto_site_content_v2');
-                      localStorage.removeItem('lente_abierto_categories_v1');
-                    } catch {}
+            const refreshedStats = await getDatabaseStatsFromCloud();
+            setDbStats(refreshedStats);
 
-                    const freshCms = resetSiteContent();
-                    setCmsContent(freshCms);
-                    if (onSaveSiteContent) {
-                      await onSaveSiteContent(freshCms);
-                    }
-                    setInquiries([]);
-                    setDownloadLogs([]);
-                    setFavoriteLogs([]);
-                    setUserList(getStoredUsers());
+            setSuperAdminFeedback({
+              isError: false,
+              message:
+                superAdminActionModal === 'wipe'
+                  ? 'Base de datos vaciada correctamente en Firestore y caché local limpiada.'
+                  : 'Sitio restablecido a su estado de fábrica en Firestore.',
+            });
+            setSuperAdminActionModal(null);
+          } catch (err: any) {
+            console.error('Super admin DB operation error:', err);
+            setSuperAdminFeedback({
+              isError: true,
+              message: err?.message || 'Error al ejecutar la operación en Firestore.',
+            });
+          } finally {
+            setIsWipingDb(false);
+          }
+        }}
+        title={
+          superAdminActionModal === 'wipe'
+            ? 'Confirmar Vaciado de Base de Datos'
+            : superAdminActionModal === 'factory-empty'
+            ? 'Confirmar Restablecimiento (Sin Demos)'
+            : 'Confirmar Restablecimiento Completo'
+        }
+        description="Esta acción modificará Firestore de forma irreversible. Completa la palabra de seguridad y el código visual para autorizarla."
+        confirmLabel="Ejecutar Ahora"
+        requiredWord={
+          superAdminActionModal === 'wipe'
+            ? 'VACIAR BASE'
+            : superAdminActionModal === 'factory-empty'
+            ? 'RESTABLECER SITIO'
+            : 'RESTABLECER DEMO'
+        }
+        requireCaptcha={true}
+        tone="danger"
+        isLoading={isWipingDb}
+      />
 
-                    const refreshedStats = await getDatabaseStatsFromCloud();
-                    setDbStats(refreshedStats);
-
-                    setSuperAdminFeedback({
-                      isError: false,
-                      message:
-                        superAdminActionModal === 'wipe'
-                          ? 'Base de datos vaciada correctamente en Firestore y caché local limpiada.'
-                          : 'Sitio restablecido a su estado de fábrica en Firestore.',
-                    });
-                    setSuperAdminActionModal(null);
-                    setSuperAdminConfirmText('');
-                  } catch (err: any) {
-                    console.error('Super admin DB operation error:', err);
-                    setSuperAdminFeedback({
-                      isError: true,
-                      message: err?.message || 'Error al ejecutar la operación en Firestore.',
-                    });
-                  } finally {
-                    setIsWipingDb(false);
-                  }
-                }}
-                className="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold uppercase tracking-wider disabled:opacity-40"
-              >
-                {isWipingDb ? 'Ejecutando...' : 'Ejecutar Ahora'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* MODAL: PROTECTED CONFIRMATION FOR SECONDARY DELETES & RESETS */}
+      <DangerConfirmModal
+        isOpen={Boolean(pendingDangerAction)}
+        onClose={() => setPendingDangerAction(null)}
+        onConfirm={async () => {
+          if (!pendingDangerAction) return;
+          setIsProcessingDangerAction(true);
+          try {
+            if (pendingDangerAction.type === 'category') {
+              const updated = deleteCategory(pendingDangerAction.category);
+              setCategories(updated);
+            } else if (pendingDangerAction.type === 'user') {
+              deleteUser(pendingDangerAction.user.id);
+              setUserList(getStoredUsers());
+              setUserFeedback({
+                isError: false,
+                message: `Usuario ${pendingDangerAction.user.name} eliminado.`,
+              });
+              setTimeout(() => setUserFeedback(null), 3000);
+            } else if (pendingDangerAction.type === 'clear-downloads') {
+              clearDownloadLogs();
+              setDownloadLogs([]);
+            } else if (pendingDangerAction.type === 'clear-favorites') {
+              clearFavoriteLogs();
+              setFavoriteLogs([]);
+            } else if (pendingDangerAction.type === 'reset-cms') {
+              const reset = resetSiteContent(Boolean(onSaveSiteContent));
+              setCmsContent(reset);
+              if (onSaveSiteContent) await onSaveSiteContent(reset);
+              setCmsSaveSuccess(true);
+              setTimeout(() => setCmsSaveSuccess(false), 2500);
+            }
+            setPendingDangerAction(null);
+          } finally {
+            setIsProcessingDangerAction(false);
+          }
+        }}
+        title={
+          pendingDangerAction?.type === 'category'
+            ? 'Eliminar Categoría'
+            : pendingDangerAction?.type === 'user'
+            ? 'Eliminar Usuario'
+            : pendingDangerAction?.type === 'clear-downloads'
+            ? 'Vaciar Historial de Descargas'
+            : pendingDangerAction?.type === 'clear-favorites'
+            ? 'Vaciar Historial de Favoritos'
+            : 'Restablecer Textos y Diseño (CMS)'
+        }
+        description={
+          pendingDangerAction?.type === 'category' ? (
+            <>
+              Se eliminará la categoría <strong className="text-white">&ldquo;{pendingDangerAction.category}&rdquo;</strong> de los filtros del catálogo.
+            </>
+          ) : pendingDangerAction?.type === 'user' ? (
+            <>
+              Se revocará el acceso de <strong className="text-white">{pendingDangerAction.user.name}</strong> ({pendingDangerAction.user.email}).
+            </>
+          ) : pendingDangerAction?.type === 'clear-downloads' ? (
+            'Se eliminarán todos los registros locales del historial de descargas de clientes.'
+          ) : pendingDangerAction?.type === 'clear-favorites' ? (
+            'Se eliminarán todos los registros de selección de favoritos en este estudio.'
+          ) : (
+            'Se restaurarán todos los textos, biografía, precios, colores y configuración del CMS a los valores predeterminados.'
+          )
+        }
+        confirmLabel={
+          pendingDangerAction?.type === 'reset-cms'
+            ? 'Restablecer CMS'
+            : pendingDangerAction?.type?.startsWith('clear-')
+            ? 'Vaciar Historial'
+            : 'Confirmar Eliminación'
+        }
+        requiredWord={
+          pendingDangerAction?.type === 'reset-cms'
+            ? 'RESTABLECER'
+            : pendingDangerAction?.type?.startsWith('clear-')
+            ? 'VACIAR'
+            : 'ELIMINAR'
+        }
+        requireCaptcha={true}
+        tone={pendingDangerAction?.type === 'reset-cms' ? 'warning' : 'danger'}
+        isLoading={isProcessingDangerAction}
+      />
       {/* Editorial Portfolio PDF Export Modal */}
       <PortfolioExportModal
         isOpen={isPortfolioExportOpen}
@@ -7705,6 +8408,35 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </div>
         </div>
       )}
+
+      {/* Embedded Backend Lightbox Preview (keeps active Backend tab & scroll intact when closed) */}
+      {adminLightboxContext && adminLightboxContext.gallery.photos.length > 0 && (() => {
+        const photos = adminLightboxContext.gallery.photos;
+        const idx = Math.max(
+          0,
+          photos.findIndex((p) => p.id === adminLightboxContext.photoId)
+        );
+        const currentPhoto = photos[idx];
+        return (
+          <PhotoLightbox
+            gallery={adminLightboxContext.gallery}
+            photos={photos}
+            currentIndex={idx}
+            isOpen={true}
+            onClose={() => setAdminLightboxContext(null)}
+            onNavigate={(newIndex) => {
+              const target = photos[newIndex];
+              if (target) {
+                setAdminLightboxContext({ ...adminLightboxContext, photoId: target.id });
+              }
+            }}
+            isFavorite={Boolean(currentPhoto && adminLocalFavorites.includes(currentPhoto.id))}
+            onToggleFavorite={(photoId) => setAdminLocalFavorites(toggleFavorite(photoId))}
+            onRequestPin={(_actionType, onSuccess) => onSuccess()}
+            isPinVerified={true}
+          />
+        );
+      })()}
     </div>
   );
 };

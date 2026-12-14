@@ -217,7 +217,7 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
                 </h2>
               </div>
               <span className="text-xs font-mono text-zinc-400 tabular-nums">
-                Ruta de tu estudio: <strong className="text-amber-300">{studioUrl}</strong>
+                Ruta base: <strong className="text-amber-300">{studioUrl}</strong> <span className="text-zinc-500">(+ /galeria, /biografia, /contacto)</span>
               </span>
             </div>
 
@@ -230,8 +230,8 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
                 },
                 {
                   id: 'step-2',
-                  title: '2. Configura tu identidad y WhatsApp',
-                  desc: 'En Personalizar Sitio (CMS) sube tu logotipo, favicon, foto de perfil, Instagram y WhatsApp propio.',
+                  title: '2. Configura tu identidad, WhatsApp y enlaces directos',
+                  desc: 'En Personalizar Sitio (CMS) sube tu logotipo, favicon, retrato y WhatsApp. Comparte directo tus rutas /galeria, /biografia o /contacto desde Colecciones.',
                 },
                 {
                   id: 'step-3',
@@ -240,8 +240,8 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
                 },
                 {
                   id: 'step-4',
-                  title: '4. Sube tu primera carpeta y comparte el PIN',
-                  desc: 'Comparte tu carpeta en Drive como "Cualquier persona con el enlace", impórtala y envía a tu cliente el link directo con su PIN.',
+                  title: '4. Importa tu carpeta, elige portada y comparte el PIN',
+                  desc: 'Comparte tu carpeta en Drive como "Cualquier persona con el enlace", fija la foto de portada al pasar el cursor, define vigencia y envía los 2 PINs distintos (apertura y descarga).',
                 },
               ].map((step) => {
                 const done = Boolean(checkedSteps[step.id]);
@@ -628,22 +628,22 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
                   <span>Doble PIN y 3 Modos de Exhibición Privada</span>
                 </div>
                 <p className="text-xs text-zinc-400 font-light leading-relaxed">
-                  • <strong className="text-white">Galería Privada con PIN:</strong> Nadie entra sin clave (incluye botón directo para solicitar el PIN por WhatsApp), y tú decides cómo se muestra en <em>Colecciones</em>:<br />
-                  &nbsp;&nbsp;— <strong className="text-amber-300">Slide de 5 fotos aleatorias</strong>: luce tu trabajo sin revelar toda la sesión.<br />
-                  &nbsp;&nbsp;— <strong className="text-zinc-200">Portada difuminada</strong>: exhibe la tarjeta protegida con candado.<br />
-                  &nbsp;&nbsp;— <strong className="text-zinc-200">Oculta en catálogo</strong>: accesible únicamente con el PIN en Portal Clientes o link directo.<br />
-                  • <strong className="text-white">PIN de Descarga:</strong> Permite revisar muestras con marca de agua, elegir favoritas ❤️ y descargar JPG/.ZIP solo al liberar este segundo PIN.
+                  • <strong className="text-white">Doble PIN de 6 caracteres (siempre distintos):</strong> PIN de Apertura para entrar y PIN de Descarga para bajar originales/ZIP; ambos alfanuméricos sin símbolos raros.<br />
+                  • <strong className="text-white">Exhibición dinámica en Colecciones:</strong> Las colecciones públicas y privadas en modo Slide rotan automáticamente hasta <strong className="text-amber-300">10 fotos aleatorias</strong> para lucir tu trabajo; además puedes elegir portada pasando el cursor (<strong className="text-zinc-200">Fijar portada</strong>) en el editor:<br />
+                  &nbsp;&nbsp;— <strong className="text-amber-300">Slide de hasta 10 fotos aleatorias</strong>: luce tu trabajo sin revelar toda la sesión.<br />
+                  &nbsp;&nbsp;— <strong className="text-zinc-200">Portada difuminada</strong> u <strong className="text-zinc-200">Oculta en catálogo</strong> (accesible solo por Portal o enlace directo).
                 </p>
               </div>
 
               <div className="p-5 rounded-2xl bg-[#181a1f] border border-white/5 space-y-2">
                 <div className="flex items-center gap-2 text-amber-300 text-xs font-mono uppercase">
                   <Shield className="w-3.5 h-3.5" />
-                  <span>Marcas de Agua y Expiración</span>
+                  <span>Vigencia, Avisos al Cliente &amp; Captcha</span>
                 </div>
                 <p className="text-xs text-zinc-400 font-light leading-relaxed">
-                  • Personaliza texto, tamaño (<strong className="text-zinc-200">XS a XL</strong>), color, opacidad y <strong className="text-zinc-200">8 posiciones</strong> (centro, diagonal repetida, esquinas).<br />
-                  • Define fecha límite (<strong className="text-zinc-200">+30 días, +90 días</strong> o fecha exacta): al vencer, el cliente sigue viendo la muestra, pero se bloquean automáticamente las descargas.
+                  • <strong className="text-white">Marcas de Agua:</strong> 8 posiciones, 5 tamaños (<strong className="text-zinc-200">XS a XL</strong>), color y opacidad.<br />
+                  • <strong className="text-white">Vigencia &amp; Recordatorios Automáticos:</strong> Al fijar fecha límite (<strong className="text-zinc-200">+30 / +90 días</strong>), si agregas el <strong className="text-amber-300">Correo del Cliente</strong> en la colección recibirá avisos automáticos 7, 3, 1 y 0 días antes de caducar (si queda vacío, no se envía ningún correo). También tienes envío manual por Correo y WhatsApp en 1 clic.<br />
+                  • <strong className="text-white">Protección Anti-Accidentes:</strong> Borrar colecciones, limpiar registros o restablecer CMS/BD exige palabra clave + <strong className="text-zinc-200">Captcha de seguridad</strong>.
                 </p>
               </div>
             </div>
@@ -734,10 +734,10 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
               <div className="p-5 rounded-2xl bg-[#181a1f] border border-white/5 space-y-2">
                 <h3 className="text-sm font-medium text-white flex items-center gap-2">
                   <Heart className="w-4 h-4 text-rose-400" />
-                  <span>Favoritas ❤️ y Lightroom</span>
+                  <span>Filtros, Lightroom &amp; Capture One</span>
                 </h3>
                 <p>
-                  Cuando tus clientes marcan sus fotos favoritas, verás el registro en <strong className="text-zinc-200">Favoritos</strong> con su nombre, teléfono y miniatura. Usa el botón de copiar lista para pegarla directo en el filtro de <strong className="text-amber-300">Adobe Lightroom</strong> y agilizar tu entrega final.
+                  En <strong className="text-zinc-200">Favoritos</strong> y <strong className="text-zinc-200">Descargas</strong> filtra al instante por <strong className="text-white">Galería</strong> o <strong className="text-white">Cliente</strong>. Presiona <strong className="text-amber-300">Lightroom (,)</strong> para copiar los nombres listos para el filtro de texto de Adobe Lightroom, descarga el <strong className="text-zinc-200">.TXT</strong> para Capture One o abre cualquier miniatura en vista rápida sin perder tu lugar en el panel.
                 </p>
               </div>
 
@@ -754,10 +754,10 @@ export const PhotographerManualPage: React.FC<PhotographerManualPageProps> = ({
               <div className="p-5 rounded-2xl bg-[#181a1f] border border-white/5 space-y-2">
                 <h3 className="text-sm font-medium text-white flex items-center gap-2">
                   <Users className="w-4 h-4 text-sky-400" />
-                  <span>Usuarios, Cotizaciones y Enlaces</span>
+                  <span>Enlaces Directos, Cotizaciones y Usuarios</span>
                 </h3>
                 <p>
-                  Revisa nuevas solicitudes de servicio en <strong className="text-zinc-200">Cotizaciones</strong>, registra cuentas privadas para clientes o editores en <strong className="text-zinc-200">Usuarios & Seguridad</strong>, y comparte enlaces directos por galería o por fotografía exacta.
+                  Desde la pestaña <strong className="text-zinc-200">Galerías</strong> copia en 1 clic tus enlaces directos (<code className="text-amber-300">/galeria</code>, <code className="text-amber-300">/biografia</code>, <code className="text-amber-300">/contacto</code>, <code className="text-amber-300">/portal</code>) para compartir en redes y revisa nuevas cotizaciones o accesos asignados.
                 </p>
               </div>
             </div>

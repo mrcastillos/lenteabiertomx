@@ -26,6 +26,7 @@ import {
   Camera,
 } from 'lucide-react';
 import { PhotographerTenant } from '../types';
+import { DangerConfirmModal } from './DangerConfirmModal';
 import {
   DEFAULT_TENANT_ID,
   PLATFORM_BASE_URL,
@@ -1250,43 +1251,26 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
         </div>
       )}
 
-      {/* Delete Confirmation Modal */}
-      {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
-          <div className="w-full max-w-md bg-[#141518] border border-red-500/30 rounded-3xl p-6 space-y-5 shadow-2xl">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-full bg-red-500/15 border border-red-500/30 flex items-center justify-center text-red-400 shrink-0">
-                <Trash2 className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="font-editorial text-xl text-white">Eliminar Fotógrafo</h4>
-                <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
-                  Se eliminará el acceso de <strong className="text-white">{deleteTarget.brandName}</strong> (<code className="text-amber-300">/{deleteTarget.slug}</code>) de la tabla de fotógrafos. Si solo deseas suspenderlo temporalmente, usa el botón <strong>Pausar</strong>.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-3">
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={() => setDeleteTarget(null)}
-                className="px-4 py-2 rounded-xl text-xs font-mono uppercase text-zinc-400 hover:text-white"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={handleConfirmDelete}
-                className="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold uppercase tracking-wider"
-              >
-                {isDeleting ? 'Eliminando...' : 'Eliminar Registro'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Delete Confirmation Modal with Security Word + Captcha */}
+      <DangerConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+        title="Eliminar Fotógrafo"
+        description={
+          deleteTarget ? (
+            <>
+              Se eliminará el acceso de <strong className="text-white">{deleteTarget.brandName}</strong> (
+              <code className="text-amber-300">/{deleteTarget.slug}</code>) de la tabla de fotógrafos. Si solo deseas suspenderlo temporalmente, usa el botón <strong>Pausar</strong>.
+            </>
+          ) : null
+        }
+        confirmLabel="Eliminar Registro"
+        requiredWord="ELIMINAR"
+        requireCaptcha={true}
+        tone="danger"
+        isLoading={isDeleting}
+      />
     </div>
   );
 };

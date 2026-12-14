@@ -37,6 +37,9 @@ interface PhotographerRecord {
   brandName: string;
   email: string;
   reportEmail?: string;
+  phone?: string;
+  whatsapp?: string;
+  customDomain?: string;
   active?: boolean;
   isDefault?: boolean;
   validFrom?: string;
@@ -54,6 +57,9 @@ interface GalleryRecord {
   slug: string;
   photographerId?: string;
   title?: string;
+  clientName?: string;
+  clientEmail?: string;
+  expiresAt?: string;
   category?: string;
   coverPhotoUrl?: string;
   isPrivate?: boolean;
@@ -72,6 +78,8 @@ interface SiteConfigRecord {
   tagline?: string;
   logoUrl?: string;
   heroImageUrl?: string;
+  whatsapp?: string;
+  phone?: string;
 }
 
 interface PulseHighlightItem {
@@ -203,11 +211,11 @@ async function readJsonBody(req: any): Promise<Record<string, any>> {
   }
 }
 
-async function verifySuperAdminFirebaseToken(idToken: string): Promise<boolean> {
-  if (!idToken) return false;
+async function verifyFirebaseUserEmail(idToken: string): Promise<string | null> {
+  if (!idToken) return null;
   const firebaseConfig = loadFirebaseConfig();
   const apiKey = (process.env.FIREBASE_API_KEY || firebaseConfig.apiKey || '').trim();
-  if (!apiKey) return false;
+  if (!apiKey) return null;
 
   try {
     const res = await fetch(
@@ -218,15 +226,15 @@ async function verifySuperAdminFirebaseToken(idToken: string): Promise<boolean> 
         body: JSON.stringify({ idToken }),
       }
     );
-    if (!res.ok) return false;
+    if (!res.ok) return null;
     const data = (await res.json()) as {
       users?: Array<{ email?: string; emailVerified?: boolean }>;
     };
     const user = Array.isArray(data?.users) ? data.users[0] : null;
-    if (!user?.email || user.emailVerified !== true) return false;
-    return user.email.trim().toLowerCase() === SUPER_ADMIN_EMAIL;
+    if (!user?.email || user.emailVerified !== true) return null;
+    return user.email.trim().toLowerCase();
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -370,6 +378,9 @@ async function fetchStudioDatasetSnapshot(): Promise<StudioDatasetSnapshot> {
       brandName: String(p.brandName || p.name || id),
       email: String(p.email || ''),
       reportEmail: typeof p.reportEmail === 'string' ? p.reportEmail : undefined,
+      phone: typeof p.phone === 'string' ? p.phone : undefined,
+      whatsapp: typeof p.whatsapp === 'string' ? p.whatsapp : undefined,
+      customDomain: typeof p.customDomain === 'string' ? p.customDomain : undefined,
       active: p.active !== false,
       isDefault: Boolean(p.isDefault),
       validFrom: typeof p.validFrom === 'string' ? p.validFrom : '',
@@ -407,6 +418,9 @@ async function fetchStudioDatasetSnapshot(): Promise<StudioDatasetSnapshot> {
       slug: typeof g.slug === 'string' && g.slug.trim() ? g.slug.trim() : String(g.id || item.docId),
       photographerId: tenantId,
       title: typeof g.title === 'string' ? g.title : 'Galería',
+      clientName: typeof g.clientName === 'string' ? g.clientName.trim() : undefined,
+      clientEmail: typeof g.clientEmail === 'string' ? g.clientEmail.trim() : undefined,
+      expiresAt: typeof g.expiresAt === 'string' ? g.expiresAt.trim() : undefined,
       category: typeof g.category === 'string' ? g.category : 'Portafolio',
       coverPhotoUrl: coverCandidate,
       isPrivate: Boolean(g.isPrivate),
@@ -431,6 +445,7 @@ async function fetchStudioDatasetSnapshot(): Promise<StudioDatasetSnapshot> {
     const generalObj = c.general && typeof c.general === 'object' ? c.general : {};
     const heroObj = c.hero && typeof c.hero === 'object' ? c.hero : {};
     const bioObj = c.biography && typeof c.biography === 'object' ? c.biography : {};
+    const contactObj = c.contact && typeof c.contact === 'object' ? c.contact : {};
 
     siteConfigByTenant.set(tenantId, {
       id: docId,
@@ -442,6 +457,8 @@ async function fetchStudioDatasetSnapshot(): Promise<StudioDatasetSnapshot> {
       heroImageUrl:
         toEmailImageUrl(heroObj.backgroundImage, 1100) ||
         toEmailImageUrl(bioObj.portraitUrl, 900),
+      whatsapp: typeof contactObj.whatsapp === 'string' ? contactObj.whatsapp : undefined,
+      phone: typeof contactObj.phone === 'string' ? contactObj.phone : undefined,
     });
   }
 
@@ -1233,6 +1250,221 @@ function buildNewsletterHtml(params: {
 </html>`;
 }
 
+function computeMxDaysUntilExpiration(
+  expiresAt: string | undefined,
+  mxDate: string
+): number | null {
+  const m = (expiresAt || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return null;
+  const expMs = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const nowParts = mxDate.split('-').map(Number);
+  if (nowParts.length !== 3 || nowParts.some((n) => !Number.isFinite(n))) return null;
+  const todayMs = Date.UTC(nowParts[0], nowParts[1] - 1, nowParts[2]);
+  return Math.round((expMs - todayMs) / (1000 * 60 * 60 * 24));
+}
+
+function formatMxReadableExpiration(expiresAt: string): string {
+  const m = (expiresAt || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return expiresAt;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0));
+  return d.toLocaleDateString('es-MX', {
+    timeZone: 'UTC',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+function normalizeWhatsappDigits(raw?: string): string {
+  const digits = String(raw || '').replace(/\D+/g, '');
+  if (!digits) return '';
+  return digits.length === 10 ? `52${digits}` : digits;
+}
+
+function buildStudioBaseUrl(studio: PhotographerRecord): string {
+  const custom = (studio.customDomain || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  if (custom) return `https://${custom}`;
+  return `${PLATFORM_BASE_URL}/${encodeURIComponent(studio.slug)}`;
+}
+
+function buildClientExpirationReminderHtml(params: {
+  studio: PhotographerRecord;
+  siteConfig?: SiteConfigRecord;
+  gallery: GalleryRecord;
+  daysRemaining: number;
+  formattedExpDate: string;
+}): string {
+  const brandName = params.siteConfig?.brandName || params.studio.brandName;
+  const safeLogoUrl = toEmailImageUrl(params.siteConfig?.logoUrl, 240);
+  const studioBaseUrl = buildStudioBaseUrl(params.studio);
+  const galleryUrl = `${studioBaseUrl}/galeria?galeria=${encodeURIComponent(
+    params.gallery.slug || params.gallery.id
+  )}`;
+  const coverUrl = toEmailImageUrl(
+    params.gallery.coverPhotoUrl || params.gallery.previewPhotos[0]?.thumbnailUrl,
+    900
+  );
+  const clientGreeting = params.gallery.clientName?.trim()
+    ? `Hola ${params.gallery.clientName.trim()},`
+    : 'Hola,';
+
+  const isExpired = params.daysRemaining < 0;
+  const isToday = params.daysRemaining === 0;
+  const isTomorrow = params.daysRemaining === 1;
+
+  const badgeText = isExpired
+    ? 'VIGENCIA FINALIZADA'
+    : isToday
+    ? 'ÚLTIMO DÍA DE DESCARGA'
+    : isTomorrow
+    ? 'VENCE MAÑANA'
+    : `VENCE EN ${params.daysRemaining} DÍAS`;
+  const badgeColor = isExpired || isToday ? '#fb7185' : '#fbbf24';
+  const badgeBg = isExpired || isToday ? '#2a1218' : '#1e1910';
+  const badgeBorder = isExpired || isToday ? '#6e2334' : '#4a3714';
+
+  const headline = isExpired
+    ? `La vigencia de descarga de tu galería "${params.gallery.title || 'Colección'}" finalizó`
+    : isToday
+    ? `Hoy es el último día para descargar tus fotografías`
+    : isTomorrow
+    ? `Mañana vence la descarga de tu galería fotográfica`
+    : `Tu galería fotográfica vence en ${params.daysRemaining} días`;
+
+  const bodyCopy = isExpired
+    ? `La fecha límite de descarga (${params.formattedExpDate}) para tu colección en ${brandName} ha concluido. Si aún necesitas respaldo o deseas reactivar tus descargas en alta resolución, contáctanos por WhatsApp.`
+    : `Te recordamos con anticipación que las descargas en alta resolución (.JPG y archivo .ZIP) de tu colección en ${brandName} estarán habilitadas hasta el ${params.formattedExpDate}. Te recomendamos respaldar todas tus fotos favoritas antes de esa fecha.`;
+
+  const waDigits = normalizeWhatsappDigits(
+    params.siteConfig?.whatsapp || params.studio.whatsapp || params.siteConfig?.phone || params.studio.phone
+  );
+  const waHref = waDigits
+    ? `https://wa.me/${waDigits}?text=${encodeURIComponent(
+        `Hola ${brandName}, recibí el aviso de vigencia de mi galería "${params.gallery.title || ''}" (${params.formattedExpDate}) y me gustaría resolver una duda.`
+      )}`
+    : '';
+
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${escapeHtml(badgeText)} · ${escapeHtml(params.gallery.title || brandName)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#09090b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#f4f4f5;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#09090b;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background-color:#0f1013;border:1px solid #27272a;border-radius:18px;overflow:hidden;">
+          <tr>
+            <td style="height:3px;background:linear-gradient(90deg,#d97706 0%,#fbbf24 50%,#f59e0b 100%);font-size:0;line-height:0;">&nbsp;</td>
+          </tr>
+          <tr>
+            <td style="padding:22px 24px 18px 24px;background:linear-gradient(180deg,#14161c 0%,#0f1013 100%);border-bottom:1px solid #1f2128;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td valign="middle">
+                    ${
+                      safeLogoUrl
+                        ? `<img src="${escapeHtml(safeLogoUrl)}" alt="${escapeHtml(
+                            brandName
+                          )}" width="34" height="34" style="display:inline-block;vertical-align:middle;width:34px;height:34px;border-radius:8px;object-fit:cover;border:1px solid #2d313d;margin-right:10px;" />`
+                        : ''
+                    }
+                    <span style="display:inline-block;vertical-align:middle;font-size:13px;font-weight:700;letter-spacing:0.06em;color:#ffffff;text-transform:uppercase;">
+                      ${escapeHtml(brandName)}
+                    </span>
+                  </td>
+                  <td align="right" valign="middle">
+                    <span style="display:inline-block;padding:4px 10px;border-radius:5px;background-color:${badgeBg};border:1px solid ${badgeBorder};font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:${badgeColor};font-weight:700;">
+                      ${escapeHtml(badgeText)}
+                    </span>
+                  </td>
+                </tr>
+              </table>
+
+              <h1 style="margin:18px 0 8px;font-family:Georgia,'Times New Roman',serif;font-size:24px;line-height:1.25;font-weight:700;color:#ffffff;">
+                ${escapeHtml(headline)}
+              </h1>
+              <p style="margin:0;font-size:13px;color:#d4d4d8;line-height:1.6;">
+                <strong style="color:#ffffff;">${escapeHtml(clientGreeting)}</strong> ${escapeHtml(bodyCopy)}
+              </p>
+            </td>
+          </tr>
+
+          <tr>
+            <td style="padding:18px 24px 24px 24px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#15171c;border:1px solid #262932;border-radius:14px;overflow:hidden;">
+                ${
+                  coverUrl
+                    ? `<tr>
+                        <td style="padding:0;line-height:0;">
+                          <a href="${escapeHtml(galleryUrl)}" target="_blank" rel="noopener noreferrer" style="display:block;text-decoration:none;">
+                            <img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(
+                              params.gallery.title || 'Galería'
+                            )}" width="532" style="display:block;width:100%;height:210px;object-fit:cover;border:0;" />
+                          </a>
+                        </td>
+                      </tr>`
+                    : ''
+                }
+                <tr>
+                  <td style="padding:16px 18px;">
+                    <div style="font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#fbbf24;font-weight:700;margin-bottom:4px;">
+                      COLECCIÓN · ${escapeHtml(params.gallery.category || 'Portafolio')}
+                    </div>
+                    <div style="font-family:Georgia,'Times New Roman',serif;font-size:20px;line-height:1.25;font-weight:700;color:#ffffff;margin-bottom:6px;">
+                      ${escapeHtml(params.gallery.title || 'Tu Galería')}
+                    </div>
+                    <div style="font-size:12px;color:#a1a1aa;line-height:1.5;">
+                      📅 Fecha límite de descarga: <strong style="color:#ffffff;">${escapeHtml(
+                        params.formattedExpDate
+                      )}</strong> · ${params.gallery.photosCount} archivos disponibles
+                    </div>
+                  </td>
+                </tr>
+              </table>
+
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:18px;">
+                <tr>
+                  <td align="center">
+                    <a href="${escapeHtml(galleryUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 26px;background:linear-gradient(135deg,#f59e0b 0%,#fbbf24 100%);color:#09090b;font-size:13px;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;text-decoration:none;border-radius:10px;">
+                      ${isExpired ? 'Ver Galería en Línea' : 'Abrir Galería y Descargar Fotos'}
+                    </a>
+                  </td>
+                </tr>
+                ${
+                  waHref
+                    ? `<tr>
+                        <td align="center" style="padding-top:12px;">
+                          <a href="${escapeHtml(waHref)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 20px;background-color:#132a1f;border:1px solid #22543d;color:#6ee7b7;font-size:12px;font-weight:700;text-decoration:none;border-radius:10px;">
+                            Contactar a ${escapeHtml(brandName)} por WhatsApp
+                          </a>
+                        </td>
+                      </tr>`
+                    : ''
+                }
+              </table>
+            </td>
+          </tr>
+
+          <tr>
+            <td style="padding:15px 24px;background-color:#0b0c0f;border-top:1px solid #1f2128;font-size:11px;color:#71717a;line-height:1.55;text-align:center;">
+              Recordatorio enviado a <strong style="color:#a1a1aa;">${escapeHtml(
+                params.gallery.clientEmail || ''
+              )}</strong> porque fue registrado en esta colección por <strong style="color:#a1a1aa;">${escapeHtml(
+    brandName
+  )}</strong>.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
 export default async function handler(req: any, res: any) {
   if (req.method !== 'GET' && req.method !== 'POST') {
     res.statusCode = 405;
@@ -1247,10 +1479,19 @@ export default async function handler(req: any, res: any) {
   const firebaseIdToken = String(req.headers?.['x-firebase-id-token'] || '').trim();
 
   const isCronAuthorized = Boolean(cronSecret && bearerToken && safeSecretEqual(cronSecret, bearerToken));
-  const isSuperAdminAuthorized =
-    !isCronAuthorized && firebaseIdToken ? await verifySuperAdminFirebaseToken(firebaseIdToken) : false;
+  const verifiedFirebaseEmail =
+    !isCronAuthorized && firebaseIdToken ? await verifyFirebaseUserEmail(firebaseIdToken) : null;
+  const isSuperAdminAuthorized = verifiedFirebaseEmail === SUPER_ADMIN_EMAIL;
 
-  if (!isCronAuthorized && !isSuperAdminAuthorized) {
+  const body = req.method === 'POST' ? await readJsonBody(req) : {};
+  const requestedAction = typeof body?.action === 'string' ? body.action.trim() : '';
+
+  const canHandleRequest =
+    isCronAuthorized ||
+    isSuperAdminAuthorized ||
+    Boolean(verifiedFirebaseEmail && requestedAction === 'send_expiration_reminder');
+
+  if (!canHandleRequest) {
     if (!cronSecret && !firebaseIdToken) {
       res.statusCode = 503;
       res.setHeader('Content-Type', 'application/json');
@@ -1263,9 +1504,7 @@ export default async function handler(req: any, res: any) {
     return;
   }
 
-  const body = req.method === 'POST' ? await readJsonBody(req) : {};
-  const adminAction =
-    isSuperAdminAuthorized && typeof body?.action === 'string' ? body.action.trim() : '';
+  const adminAction = isSuperAdminAuthorized ? requestedAction : '';
 
   const smtpUser = (process.env.SMTP_USER || '').trim();
   const rawSmtpPass = (process.env.SMTP_PASS || '').trim();
@@ -1390,6 +1629,124 @@ export default async function handler(req: any, res: any) {
     }
   }
 
+  // Manual single-gallery expiration reminder to gallery.clientEmail ONLY
+  if (verifiedFirebaseEmail && requestedAction === 'send_expiration_reminder') {
+    const galleryId = typeof body?.galleryId === 'string' ? body.galleryId.trim() : '';
+    const requestedTenantId = typeof body?.tenantId === 'string' ? body.tenantId.trim() : '';
+    if (!galleryId) {
+      res.statusCode = 400;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ error: 'Falta el ID de la galería (galleryId).' }));
+      return;
+    }
+
+    try {
+      const snapshot = await fetchStudioDatasetSnapshot();
+      let matchedGallery: GalleryRecord | undefined;
+      let matchedStudio: PhotographerRecord | undefined;
+
+      for (const [tId, list] of snapshot.galleriesByTenant.entries()) {
+        if (requestedTenantId && tId !== requestedTenantId) continue;
+        const found = list.find((g) => g.id === galleryId);
+        if (found) {
+          matchedGallery = found;
+          matchedStudio = snapshot.studiosMap.get(tId) || FALLBACK_PRIMARY_STUDIO;
+          break;
+        }
+      }
+
+      if (!matchedGallery || !matchedStudio) {
+        res.statusCode = 404;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: 'Colección no encontrada en Firestore.' }));
+        return;
+      }
+
+      const studioOwnerEmail = (matchedStudio.email || '').trim().toLowerCase();
+      if (!isSuperAdminAuthorized && verifiedFirebaseEmail !== studioOwnerEmail) {
+        res.statusCode = 403;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: 'Solo el fotógrafo titular o Super Admin puede enviar este aviso.' }));
+        return;
+      }
+
+      // Strict user rule: only use clientEmail configured on the collection; if absent, never send.
+      const clientEmail = (matchedGallery.clientEmail || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clientEmail)) {
+        res.statusCode = 400;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(
+          JSON.stringify({
+            error:
+              'Esta colección no tiene un correo de cliente asignado. Agrega el correo en "Editar" para poder enviar el aviso (si no se asigna, no se envía).',
+          })
+        );
+        return;
+      }
+
+      const daysRemaining = computeMxDaysUntilExpiration(matchedGallery.expiresAt, mxDate);
+      if (daysRemaining === null || !matchedGallery.expiresAt) {
+        res.statusCode = 400;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: 'Esta colección no tiene fecha de vigencia (expiresAt) configurada.' }));
+        return;
+      }
+
+      const studioSite = snapshot.siteConfigByTenant.get(matchedStudio.id);
+      const brandName = studioSite?.brandName || matchedStudio.brandName;
+      const formattedExpDate = formatMxReadableExpiration(matchedGallery.expiresAt);
+      const html = buildClientExpirationReminderHtml({
+        studio: matchedStudio,
+        siteConfig: studioSite,
+        gallery: matchedGallery,
+        daysRemaining,
+        formattedExpDate,
+      });
+
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+
+      const subjectPrefix =
+        daysRemaining < 0
+          ? 'Vigencia finalizada'
+          : daysRemaining === 0
+          ? 'Último día de descarga'
+          : daysRemaining === 1
+          ? 'Mañana vence tu galería'
+          : `Tu galería vence en ${daysRemaining} días`;
+
+      const info = await transporter.sendMail({
+        from: smtpFrom,
+        to: clientEmail,
+        replyTo: matchedStudio.email || undefined,
+        subject: `${subjectPrefix} · ${matchedGallery.title || 'Colección'} · ${brandName}`,
+        html,
+      });
+
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(
+        JSON.stringify({
+          ok: true,
+          recipient: clientEmail,
+          daysRemaining,
+          formattedExpDate,
+          messageId: info?.messageId,
+        })
+      );
+      return;
+    } catch (err: any) {
+      res.statusCode = 500;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ error: formatSmtpDiagnostic(err) }));
+      return;
+    }
+  }
+
   const requestedSlot = typeof req.query?.slot === 'string' ? req.query.slot.trim() : undefined;
   const forceRunDigest = isSuperAdminAuthorized && adminAction === 'run_digest';
   let slot = resolveSlotFromTime(mxHour, mxMinute, requestedSlot);
@@ -1437,11 +1794,94 @@ export default async function handler(req: any, res: any) {
       reason?: string;
       messageId?: string;
     }> = [];
+    const expirationReminders: Array<{
+      studioId: string;
+      galleryId: string;
+      recipient: string;
+      daysRemaining: number;
+      status: string;
+      reason?: string;
+      messageId?: string;
+    }> = [];
 
     for (const studio of studiosMap.values()) {
       if (!isStudioCurrentlyValid(studio, mxDate)) {
         results.push({ studioId: studio.id, status: 'skipped', reason: 'inactive_or_expired' });
         continue;
+      }
+
+      const studioGalleries = galleriesByTenant.get(studio.id) || [];
+      const studioSite = siteConfigByTenant.get(studio.id);
+
+      // Automated Morning Expiration Notices (09:00 CDMX) — strictly uses gallery.clientEmail if present
+      if (slot === 'morning') {
+        const EXPIRATION_MILESTONE_DAYS = new Set([7, 3, 1, 0]);
+        for (const g of studioGalleries) {
+          const clientEmail = (g.clientEmail || '').trim().toLowerCase();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clientEmail)) {
+            continue; // Strict rule: if no clientEmail on the collection, do NOT send
+          }
+          const daysRemaining = computeMxDaysUntilExpiration(g.expiresAt, mxDate);
+          if (daysRemaining === null || !EXPIRATION_MILESTONE_DAYS.has(daysRemaining) || !g.expiresAt) {
+            continue;
+          }
+          const expCacheKey = `exp:${studio.id}:${g.id}:${mxDate}`;
+          if (sentSlotCache.has(expCacheKey)) {
+            expirationReminders.push({
+              studioId: studio.id,
+              galleryId: g.id,
+              recipient: clientEmail,
+              daysRemaining,
+              status: 'skipped',
+              reason: 'already_sent_today',
+            });
+            continue;
+          }
+
+          const brandName = studioSite?.brandName || studio.brandName;
+          const formattedExpDate = formatMxReadableExpiration(g.expiresAt);
+          const expHtml = buildClientExpirationReminderHtml({
+            studio,
+            siteConfig: studioSite,
+            gallery: g,
+            daysRemaining,
+            formattedExpDate,
+          });
+          const subjectPrefix =
+            daysRemaining === 0
+              ? 'Último día de descarga'
+              : daysRemaining === 1
+              ? 'Mañana vence tu galería'
+              : `Tu galería vence en ${daysRemaining} días`;
+
+          try {
+            const info = await transporter.sendMail({
+              from: smtpFrom,
+              to: clientEmail,
+              replyTo: studio.email || undefined,
+              subject: `${subjectPrefix} · ${g.title || 'Colección'} · ${brandName}`,
+              html: expHtml,
+            });
+            sentSlotCache.add(expCacheKey);
+            expirationReminders.push({
+              studioId: studio.id,
+              galleryId: g.id,
+              recipient: clientEmail,
+              daysRemaining,
+              status: 'sent',
+              messageId: info?.messageId,
+            });
+          } catch (expMailErr: any) {
+            expirationReminders.push({
+              studioId: studio.id,
+              galleryId: g.id,
+              recipient: clientEmail,
+              daysRemaining,
+              status: 'error',
+              reason: formatSmtpDiagnostic(expMailErr),
+            });
+          }
+        }
       }
 
       const recipientEmail = (studio.reportEmail || studio.email || '').trim().toLowerCase();
@@ -1459,8 +1899,6 @@ export default async function handler(req: any, res: any) {
       const activity = activityByTenant.get(studio.id);
       const platformActivity =
         studio.id === DEFAULT_TENANT_ID ? activityByTenant.get(PLATFORM_TENANT_ID) : undefined;
-      const studioGalleries = galleriesByTenant.get(studio.id) || [];
-      const studioSite = siteConfigByTenant.get(studio.id);
 
       const hasNewInquiries = parseMs(activity?.lastInquiryAt) > windowStartMs;
       const hasNewDownloads = parseMs(activity?.lastDownloadAt) > windowStartMs;
@@ -1548,6 +1986,8 @@ export default async function handler(req: any, res: any) {
         slot,
         processed: results.length,
         results,
+        expirationRemindersSent: expirationReminders.filter((e) => e.status === 'sent').length,
+        expirationReminders,
       })
     );
   } catch (err: any) {

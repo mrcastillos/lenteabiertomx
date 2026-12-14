@@ -34,6 +34,7 @@ import {
   PLATFORM_BASE_URL,
   PLATFORM_INQUIRIES_TENANT_ID,
   getTenantPublicUrl,
+  getTenantSectionUrl,
   sanitizePhotographerSlug,
   setActiveTenantId,
 } from '../services/tenantService';
@@ -56,6 +57,7 @@ import { PlatformPricingManager } from './PlatformPricingManager';
 import { FirebaseAuthBanner } from './FirebaseAuthBanner';
 import { AdminPanel } from './AdminPanel';
 import { ThemedCameraIcon } from './ThemedCameraIcon';
+import { DangerConfirmModal } from './DangerConfirmModal';
 
 interface RootAdminConsoleProps {
   photographers: PhotographerTenant[];
@@ -113,6 +115,8 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
   );
   // Platform Space Requests ("Adquiere tu espacio")
   const [platformLeads, setPlatformLeads] = useState<BookingInquiry[]>([]);
+  const [deleteLeadTarget, setDeleteLeadTarget] = useState<BookingInquiry | null>(null);
+  const [isDeletingLead, setIsDeletingLead] = useState(false);
 
   // Global Firestore stats
   const [dbStats, setDbStats] = useState<{
@@ -255,21 +259,26 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
     setActiveTab('spaces');
   };
 
-  const handleDeleteLead = async (leadId: string) => {
+  const handleConfirmDeleteLead = async () => {
+    if (!deleteLeadTarget) return;
+    setIsDeletingLead(true);
     try {
-      await deleteInquiryFromCloud(leadId);
-      setPlatformLeads((prev) => prev.filter((item) => item.id !== leadId));
+      await deleteInquiryFromCloud(deleteLeadTarget.id);
+      setPlatformLeads((prev) => prev.filter((item) => item.id !== deleteLeadTarget.id));
       emitCloudStatus({
         type: 'success',
         title: 'Solicitud eliminada',
         message: 'Registro borrado correctamente.',
       });
+      setDeleteLeadTarget(null);
     } catch (err) {
       emitCloudStatus({
         type: 'error',
         title: 'No se pudo eliminar',
         message: formatFirestoreErrorReason(err),
       });
+    } finally {
+      setIsDeletingLead(false);
     }
   };
 
@@ -570,7 +579,7 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
               onSaveGalleries={handleSaveTenantGalleries}
               onDeleteGallery={handleDeleteTenantGallery}
               onPreviewGallery={(gal, photoId) => {
-                const base = getTenantPublicUrl(selectedTenant);
+                const base = getTenantSectionUrl(selectedTenant, 'galleries');
                 const query = `galeria=${encodeURIComponent(gal.slug || gal.id)}${
                   photoId ? `&foto=${encodeURIComponent(photoId)}` : ''
                 }`;
@@ -665,7 +674,7 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => handleDeleteLead(lead.id)}
+                        onClick={() => setDeleteLeadTarget(lead)}
                         className="p-2.5 rounded-xl bg-red-950/30 hover:bg-red-900/40 border border-red-500/30 text-red-300"
                         title="Eliminar solicitud"
                       >
@@ -829,6 +838,25 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
           </div>
         )}
       </main>
+
+      <DangerConfirmModal
+        isOpen={Boolean(deleteLeadTarget)}
+        onClose={() => setDeleteLeadTarget(null)}
+        onConfirm={handleConfirmDeleteLead}
+        title="Eliminar Solicitud de Plataforma"
+        description={
+          deleteLeadTarget ? (
+            <>
+              Se eliminará la solicitud enviada por <strong className="text-white">{deleteLeadTarget.clientName}</strong> ({deleteLeadTarget.email}).
+            </>
+          ) : null
+        }
+        confirmLabel="Eliminar Solicitud"
+        requiredWord="ELIMINAR"
+        requireCaptcha={true}
+        tone="danger"
+        isLoading={isDeletingLead}
+      />
     </div>
   );
 };

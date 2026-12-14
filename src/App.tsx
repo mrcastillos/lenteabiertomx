@@ -87,6 +87,8 @@ import {
   getPhotographerValidityStatus,
   getStoredPhotographers,
   getTenantPublicUrl,
+  getTenantSectionPath,
+  getTenantSectionUrl,
   resolveTenantFromList,
   setActiveTenantId,
 } from './services/tenantService';
@@ -116,7 +118,9 @@ function getInitialTenantBootState() {
 const INITIAL_BOOT = getInitialTenantBootState();
 
 export default function App() {
-  const [currentTab, setCurrentTab] = useState<AppTab>('biography');
+  const [currentTab, setCurrentTab] = useState<AppTab>(INITIAL_BOOT.resolution.initialTab || 'biography');
+  const didUserSwitchTabRef = useRef(false);
+  const returnTabOnGalleryCloseRef = useRef<AppTab>('galleries');
 
   const [photographers, setPhotographers] = useState<PhotographerTenant[]>(INITIAL_BOOT.list);
   const [photographersSyncedFromCloud, setPhotographersSyncedFromCloud] = useState<boolean>(false);
@@ -171,7 +175,7 @@ export default function App() {
       if (!window.history.state?.lenteApp) {
         const initialState: AppHistoryState = {
           lenteApp: true,
-          tab: 'biography',
+          tab: INITIAL_BOOT.resolution.initialTab || 'biography',
           galleryId: null,
           lightbox: false,
           photoId: null,
@@ -225,6 +229,9 @@ export default function App() {
     );
     setActiveTenantId(nextRes.tenant?.id || DEFAULT_TENANT_ID);
     setTenantResolution(nextRes);
+    if (nextRes.mode === 'tenant' && !didUserSwitchTabRef.current) {
+      setCurrentTab(nextRes.initialTab);
+    }
   }, [photographers]);
 
   // Subscribe to tenant-scoped Firestore collections for the active photographer
@@ -530,11 +537,18 @@ export default function App() {
     }
   };
 
-  const getCleanUrlWithoutGallery = (): string => {
+  const getCleanUrlWithoutGallery = (tabOverride?: AppTab): string => {
     try {
       const url = new URL(window.location.href);
       url.searchParams.delete('galeria');
       url.searchParams.delete('foto');
+      if (tenantResolution.mode === 'tenant' && tenantResolution.tenant) {
+        url.pathname = getTenantSectionPath(
+          tenantResolution.tenant,
+          tabOverride ?? currentTab,
+          window.location.hostname
+        );
+      }
       return url.pathname + url.search + url.hash;
     } catch {
       return window.location.pathname || '/';
@@ -564,6 +578,10 @@ export default function App() {
       setPrivateLinkPinInput('');
       setPrivateLinkPinError(false);
       return;
+    }
+
+    if (!selectedGallery) {
+      returnTabOnGalleryCloseRef.current = currentTab === 'admin' ? 'admin' : 'galleries';
     }
 
     const viewKey = `lente_abierto_viewed_${gallery.id}`;
@@ -721,21 +739,26 @@ export default function App() {
       return;
     }
 
+    const fallbackTab: AppTab =
+      returnTabOnGalleryCloseRef.current === 'admin' && isAdmin ? 'admin' : 'galleries';
+    returnTabOnGalleryCloseRef.current = 'galleries';
+    didUserSwitchTabRef.current = true;
+
     const nextDepth = getCurrentHistoryDepth() + 1;
     pushAppHistoryState(
       {
         lenteApp: true,
-        tab: 'galleries',
+        tab: fallbackTab,
         galleryId: null,
         lightbox: false,
         photoId: null,
         depth: nextDepth,
       },
-      getCleanUrlWithoutGallery()
+      getCleanUrlWithoutGallery(fallbackTab)
     );
     setSelectedGallery(null);
     setPreviewPhotoId(null);
-    setCurrentTab('galleries');
+    setCurrentTab(fallbackTab);
   };
 
   const handleSelectTab = (tab: AppTab) => {
@@ -743,6 +766,7 @@ export default function App() {
       setIsAdminAuthModalOpen(true);
       return;
     }
+    didUserSwitchTabRef.current = true;
     if (currentTab === tab && !selectedGallery && !previewPhotoId) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
@@ -757,7 +781,7 @@ export default function App() {
         photoId: null,
         depth: nextDepth,
       },
-      getCleanUrlWithoutGallery()
+      getCleanUrlWithoutGallery(tab)
     );
     setSelectedGallery(null);
     setPreviewPhotoId(null);
@@ -773,6 +797,7 @@ export default function App() {
     setSuperAdminLoggedIn(false);
     firebaseSignOut().catch(() => {});
     if (currentTab === 'admin' && !tenantResolution.isPlatformRoot) {
+      didUserSwitchTabRef.current = true;
       replaceAppHistoryState(
         {
           lenteApp: true,
@@ -782,7 +807,7 @@ export default function App() {
           photoId: null,
           depth: getCurrentHistoryDepth(),
         },
-        getCleanUrlWithoutGallery()
+        getCleanUrlWithoutGallery('biography')
       );
       setCurrentTab('biography');
     }
@@ -802,6 +827,7 @@ export default function App() {
       return;
     }
 
+    didUserSwitchTabRef.current = true;
     const nextDepth = getCurrentHistoryDepth() + 1;
     pushAppHistoryState(
       {
@@ -812,7 +838,7 @@ export default function App() {
         photoId: null,
         depth: nextDepth,
       },
-      getCleanUrlWithoutGallery()
+      getCleanUrlWithoutGallery('admin')
     );
     setCurrentTab('admin');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -822,6 +848,7 @@ export default function App() {
     logoutUser();
     setUser(null);
     handleLockAdmin();
+    didUserSwitchTabRef.current = true;
     replaceAppHistoryState(
       {
         lenteApp: true,
@@ -831,7 +858,7 @@ export default function App() {
         photoId: null,
         depth: getCurrentHistoryDepth(),
       },
-      getCleanUrlWithoutGallery()
+      getCleanUrlWithoutGallery('biography')
     );
     setSelectedGallery(null);
     setPreviewPhotoId(null);
@@ -1071,6 +1098,8 @@ export default function App() {
                 heroConfig={siteContent.hero}
                 favorites={favorites}
                 favoriteLogs={favoriteLogs}
+                galleriesShareUrl={getTenantSectionUrl(activeTenant, 'galleries')}
+                brandName={siteContent.general?.brandName || activeTenant.brandName}
                 onSelectGallery={handleSelectGallery}
                 onOpenPortal={() => handleSelectTab('portal')}
               />

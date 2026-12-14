@@ -176,7 +176,7 @@ export const ClientPortalPage: React.FC<ClientPortalPageProps> = ({
             100% Privado y Confidencial
           </h4>
           <p className="text-[11px] text-zinc-500 leading-relaxed font-light">
-            Tus fotografías no son públicas; solo quienes tienen tu clave PIN pueden verlas.
+            Tus fotografías están protegidas con PIN de apertura y PIN independiente de descarga.
           </p>
         </div>
 
@@ -188,7 +188,7 @@ export const ClientPortalPage: React.FC<ClientPortalPageProps> = ({
             Descargas en Alta Calidad
           </h4>
           <p className="text-[11px] text-zinc-500 leading-relaxed font-light">
-            Descarga individual de fotos en formato .JPG o la galería completa en archivo .ZIP sin marcas de agua.
+            Descarga individual en .JPG o archivo .ZIP completo sin marcas de agua dentro de la vigencia asignada.
           </p>
         </div>
 

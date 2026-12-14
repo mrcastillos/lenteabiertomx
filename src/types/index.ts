@@ -63,7 +63,7 @@ export interface Gallery {
   watermark: WatermarkConfig;
   photos: Photo[];
   isPrivate: boolean; // Si es privada, requiere PIN de apertura para acceder
-  privateVisibility?: PrivateGalleryVisibility; // Cómo se muestra en Colecciones si es privada: 'slide' (5 fotos), 'blurred' (difuminada) o 'hidden' (oculta)
+  privateVisibility?: PrivateGalleryVisibility; // Cómo se muestra en Colecciones si es privada: 'slide' (hasta 10 fotos), 'blurred' (difuminada) o 'hidden' (oculta)
   driveFolderId?: string;
   createdAt: string;
   viewsCount?: number;

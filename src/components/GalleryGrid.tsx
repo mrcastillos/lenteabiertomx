@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Lock, Search, MapPin, ArrowRight, ShieldCheck, Eye, Heart, Clock } from 'lucide-react';
+import { Lock, Search, MapPin, ArrowRight, ShieldCheck, Eye, Heart, Clock, Share2, Check } from 'lucide-react';
 import { Gallery, SiteContentConfig, FavoriteLog, PrivateGalleryVisibility } from '../types';
 import { ThemedCameraIcon } from './ThemedCameraIcon';
 import {
@@ -8,6 +8,7 @@ import {
   getGalleryFavoriteCount,
   getGalleryExpirationStatus,
 } from '../services/storage';
+import { getMediaThumbnailCandidates, isVideoMedia } from '../services/googleDrive';
 
 interface GalleryGridProps {
   galleries: Gallery[];
@@ -16,6 +17,8 @@ interface GalleryGridProps {
   heroConfig?: SiteContentConfig['hero'];
   favorites?: string[];
   favoriteLogs?: FavoriteLog[];
+  galleriesShareUrl?: string;
+  brandName?: string;
 }
 
 function getEffectivePrivateVisibility(gallery: Gallery): PrivateGalleryVisibility {
@@ -23,19 +26,33 @@ function getEffectivePrivateVisibility(gallery: Gallery): PrivateGalleryVisibili
   return gallery.privateVisibility || 'slide';
 }
 
-function pickRandomSlideUrls(gallery: Gallery, maxCount: number = 5): string[] {
-  const candidates = gallery.photos
-    .filter((p) => p.mediaType !== 'video')
-    .map((p) => (p.thumbnailUrl || p.url || '').trim())
-    .filter(Boolean);
+function pickRandomSlideUrls(gallery: Gallery, maxCount: number = 10): string[] {
+  const candidates: string[] = [];
+  const seen = new Set<string>();
 
-  const unique = Array.from(new Set(candidates));
-  if (unique.length === 0) {
-    return gallery.coverPhotoUrl ? [gallery.coverPhotoUrl] : [];
+  const pushUnique = (url?: string) => {
+    const clean = (url || '').trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    candidates.push(clean);
+  };
+
+  for (const photo of gallery.photos) {
+    if (isVideoMedia(photo)) continue;
+    const thumbCandidates = getMediaThumbnailCandidates(photo, 800);
+    pushUnique(thumbCandidates[0] || photo.thumbnailUrl || photo.url);
   }
 
-  // Fisher-Yates shuffle on mount so each collection displays up to 5 random photos
-  const pool = [...unique];
+  if (candidates.length === 0) {
+    pushUnique(gallery.coverPhotoUrl);
+  }
+
+  if (candidates.length <= 1) {
+    return candidates;
+  }
+
+  // Fisher-Yates shuffle on mount so each collection rotates up to 10 random photos
+  const pool = [...candidates];
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -43,9 +60,12 @@ function pickRandomSlideUrls(gallery: Gallery, maxCount: number = 5): string[] {
   return pool.slice(0, maxCount);
 }
 
-const PrivateSlideCover: React.FC<{ gallery: Gallery }> = ({ gallery }) => {
+const GallerySlideCover: React.FC<{ gallery: Gallery; staggerIndex?: number }> = ({
+  gallery,
+  staggerIndex = 0,
+}) => {
   const slides = useMemo(
-    () => pickRandomSlideUrls(gallery, 5),
+    () => pickRandomSlideUrls(gallery, 10),
     // Re-pick only if gallery id or photo count changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [gallery.id, gallery.photos.length, gallery.coverPhotoUrl]
@@ -55,11 +75,19 @@ const PrivateSlideCover: React.FC<{ gallery: Gallery }> = ({ gallery }) => {
   useEffect(() => {
     setActiveIndex(0);
     if (slides.length <= 1) return;
-    const timer = window.setInterval(() => {
-      setActiveIndex((prev) => (prev + 1) % slides.length);
-    }, 3200);
-    return () => window.clearInterval(timer);
-  }, [slides.length, gallery.id]);
+    let intervalId: number | undefined;
+    const initialDelay = (staggerIndex % 4) * 650;
+    const startTimer = window.setTimeout(() => {
+      intervalId = window.setInterval(() => {
+        setActiveIndex((prev) => (prev + 1) % slides.length);
+      }, 3200);
+    }, initialDelay);
+
+    return () => {
+      window.clearTimeout(startTimer);
+      if (intervalId !== undefined) window.clearInterval(intervalId);
+    };
+  }, [slides.length, gallery.id, staggerIndex]);
 
   const activeUrl = slides[activeIndex] || gallery.coverPhotoUrl;
 
@@ -70,6 +98,7 @@ const PrivateSlideCover: React.FC<{ gallery: Gallery }> = ({ gallery }) => {
         alt=""
         aria-hidden="true"
         loading="lazy"
+        referrerPolicy="no-referrer"
         className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-30 pointer-events-none select-none transition-all duration-700"
         draggable={false}
       />
@@ -79,6 +108,7 @@ const PrivateSlideCover: React.FC<{ gallery: Gallery }> = ({ gallery }) => {
           src={src}
           alt={idx === activeIndex ? gallery.title : ''}
           loading={idx === 0 ? 'eager' : 'lazy'}
+          referrerPolicy="no-referrer"
           className={`absolute inset-0 z-[1] w-full h-full object-contain transition-all duration-700 ease-out group-hover:scale-[1.03] ${
             idx === activeIndex ? 'opacity-100' : 'opacity-0 pointer-events-none'
           }`}
@@ -86,20 +116,25 @@ const PrivateSlideCover: React.FC<{ gallery: Gallery }> = ({ gallery }) => {
         />
       ))}
 
-      {/* Slide indicator dots */}
+      {/* Compact Slide Indicator Dots + Counter (up to 10 slides) */}
       {slides.length > 1 && (
         <div
-          className="absolute bottom-3 left-3 z-10 flex items-center gap-1 px-2 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/10"
+          className="absolute bottom-3 left-3 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/10"
           aria-hidden="true"
         >
-          {slides.map((_, idx) => (
-            <span
-              key={idx}
-              className={`h-1.5 rounded-full transition-all duration-300 ${
-                idx === activeIndex ? 'w-4 bg-amber-400' : 'w-1.5 bg-white/35'
-              }`}
-            />
-          ))}
+          <div className="flex items-center gap-1">
+            {slides.map((_, idx) => (
+              <span
+                key={idx}
+                className={`h-1 rounded-full transition-all duration-300 ${
+                  idx === activeIndex ? 'w-3 bg-amber-400' : 'w-1 bg-white/35'
+                }`}
+              />
+            ))}
+          </div>
+          <span className="text-[9px] font-mono text-zinc-300 tabular-nums pl-1 border-l border-white/15">
+            {activeIndex + 1}/{slides.length}
+          </span>
         </div>
       )}
     </>
@@ -113,11 +148,38 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
   heroConfig = DEFAULT_SITE_CONTENT.hero,
   favorites,
   favoriteLogs,
+  galleriesShareUrl,
+  brandName,
 }) => {
   const hero = heroConfig || DEFAULT_SITE_CONTENT.hero;
   const [selectedCategory, setSelectedCategory] = useState<string>('Todas');
   const [searchQuery, setSearchQuery] = useState('');
+  const [copiedCatalogUrl, setCopiedCatalogUrl] = useState(false);
   const dynamicCategories = ['Todas', ...getStoredCategories()];
+
+  const resolvedShareUrl = useMemo(() => {
+    if (galleriesShareUrl) return galleriesShareUrl;
+    if (typeof window !== 'undefined') return window.location.href.split('?')[0];
+    return '';
+  }, [galleriesShareUrl]);
+
+  const handleShareAllGalleries = async () => {
+    if (!resolvedShareUrl) return;
+    try {
+      await navigator.clipboard.writeText(resolvedShareUrl);
+      setCopiedCatalogUrl(true);
+      window.setTimeout(() => setCopiedCatalogUrl(false), 2600);
+    } catch {
+      if (navigator.share) {
+        navigator
+          .share({
+            title: `Galerías · ${brandName || 'StudioPhoto'}`,
+            url: resolvedShareUrl,
+          })
+          .catch(() => {});
+      }
+    }
+  };
 
   // Show public galleries + private galleries configured as 'slide' or 'blurred'; omit 'hidden'
   const filtered = galleries.filter((g) => {
@@ -154,8 +216,8 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
           {hero.subtitle}
         </p>
 
-        {/* Client Access Callout */}
-        <div className="pt-2">
+        {/* Client Access Callout & Share Full Catalog Link */}
+        <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
           <button
             onClick={onOpenPortal}
             className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-zinc-300 hover:text-amber-400 py-2 px-4 rounded-full bg-white/5 border border-white/10 hover:border-amber-400/40 transition-all"
@@ -164,6 +226,31 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
             <span>{hero.clientPortalCta || '¿Eres cliente? Accede a tu galería privada con tu PIN'}</span>
             <ArrowRight className="w-3.5 h-3.5 ml-1" />
           </button>
+
+          {resolvedShareUrl && (
+            <button
+              type="button"
+              onClick={handleShareAllGalleries}
+              title={`Copiar enlace directo a todas las galerías: ${resolvedShareUrl}`}
+              className={`inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-widest py-2 px-4 rounded-full border transition-all ${
+                copiedCatalogUrl
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                  : 'bg-white/5 border-white/10 text-zinc-300 hover:text-amber-300 hover:border-amber-400/40'
+              }`}
+            >
+              {copiedCatalogUrl ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Enlace copiado</span>
+                </>
+              ) : (
+                <>
+                  <Share2 className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Compartir Galerías</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
@@ -222,13 +309,12 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {filtered.map((gallery) => {
+          {filtered.map((gallery, cardIndex) => {
             const viewsCount = gallery.viewsCount || 0;
             const favCount = getGalleryFavoriteCount(gallery, favoriteLogs, favorites);
             const isPrivate = Boolean(gallery.isPrivate);
             const privateMode = getEffectivePrivateVisibility(gallery);
             const isBlurredPrivate = isPrivate && privateMode === 'blurred';
-            const isSlidePrivate = isPrivate && privateMode === 'slide';
 
             return (
               <article
@@ -236,17 +322,16 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
                 onClick={() => onSelectGallery(gallery)}
                 className="group cursor-pointer flex flex-col bg-[#121316] rounded-2xl overflow-hidden border border-white/5 hover:border-amber-500/30 transition-all duration-500 hover:-translate-y-1 shadow-xl hover:shadow-2xl hover:shadow-black/60"
               >
-                {/* Cover Thumbnail / Private 5-Photo Slide / Blurred Lock */}
+                {/* Cover Thumbnail / 10-Photo Dynamic Slide / Blurred Lock */}
                 <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#0c0d0e]">
-                  {isSlidePrivate ? (
-                    <PrivateSlideCover gallery={gallery} />
-                  ) : isBlurredPrivate ? (
+                  {isBlurredPrivate ? (
                     <>
                       <img
                         src={gallery.coverPhotoUrl}
                         alt=""
                         aria-hidden="true"
                         loading="lazy"
+                        referrerPolicy="no-referrer"
                         className="absolute inset-0 w-full h-full object-cover scale-125 blur-2xl opacity-45 brightness-50 pointer-events-none select-none transition-transform duration-700 group-hover:scale-[1.3]"
                         draggable={false}
                       />
@@ -260,23 +345,7 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
                       </div>
                     </>
                   ) : (
-                    <>
-                      <img
-                        src={gallery.coverPhotoUrl}
-                        alt=""
-                        aria-hidden="true"
-                        loading="lazy"
-                        className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-30 pointer-events-none select-none"
-                        draggable={false}
-                      />
-                      <img
-                        src={gallery.coverPhotoUrl}
-                        alt={gallery.title}
-                        loading="lazy"
-                        className="relative z-[1] w-full h-full object-contain transition-transform duration-700 ease-out group-hover:scale-[1.03]"
-                        draggable={false}
-                      />
-                    </>
+                    <GallerySlideCover gallery={gallery} staggerIndex={cardIndex} />
                   )}
                   <div className="absolute inset-0 z-[2] bg-gradient-to-t from-[#121316] via-transparent to-black/30 pointer-events-none" />
 

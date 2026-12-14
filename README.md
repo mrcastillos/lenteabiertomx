@@ -42,31 +42,35 @@ La mayoría de los estudios fotográficos terminan eligiendo entre dos extremos 
 | :--- | :---: | :---: | :---: |
 | **Almacenamiento propio sin pagar TB extra** | ✅ **Tu propio Google Drive (API Key v3)** | ❌ Planes topados por GB/TB en USD | ⚠️ Sin diseño ni marca profesional |
 | **Comisiones por venta o entrega** | ✅ **0% comisiones** | ⚠️ Comisiones o planes caros | ✅ Gratis pero sin flujo comercial |
-| **Galerías privadas visibles como portafolio** | ✅ **Slide de 5 fotos aleatorias / Difuminada / Oculta** | ❌ Ocultas o solo portada estática | ❌ No existe portafolio |
+| **Galerías visibles con Slide dinámico** | ✅ **Slide de hasta 10 fotos aleatorias (públicas y privadas)** | ❌ Ocultas o solo portada estática | ❌ No existe portafolio |
+| **Enlaces directos por sección del estudio** | ✅ **`/<estudio>/galeria`, `/biografia`, `/contacto`, `/portal`** | ⚠️ Solo galería suelta | ❌ Carpeta genérica |
 | **Recuperación directa de PIN por WhatsApp** | ✅ **1 clic al WhatsApp del estudio** | ❌ Formularios genéricos por correo | ❌ Inexistente |
 | **Modo Presentación & Cine compatible con TV (Cast)** | ✅ **3s / 5s / 8s + ocultamiento de controles + marca de agua** | ⚠️ Básico y sin protección activa | ❌ Visor simple sin presentación |
 | **Ficha Técnica EXIF real en fracción (`1/250s`)** | ✅ **Cámara, lente, `f/`, `ISO` y fracción exacta** | ⚠️ Parcial | ❌ Solo propiedades ocultas |
 | **Marca de Agua dinámica + Escudo Anti-Captura** | ✅ **Canvas 8 posiciones + velo anti-PrintScreen/Print** | ⚠️ Marca fija básica | ❌ Cualquiera descarga o captura |
-| **Lista de Favoritos compatible con Lightroom** | ✅ **1 clic copia nombres para filtro de Lightroom** | ✅ En planes de pago | ❌ Manual archivo por archivo |
+| **Favoritas filtrables para Lightroom y Capture One** | ✅ **Filtro por galería/cliente + copia `,` Lightroom + `.TXT`** | ✅ En planes de pago | ❌ Manual archivo por archivo |
+| **Avisos de expiración por Correo & WhatsApp** | ✅ **Auto 7/3/1/0 días al `clientEmail` de la colección + 1 clic** | ⚠️ Genérico sin WhatsApp | ❌ Inexistente |
+| **Seguridad anti-accidentes en borrados/resets** | ✅ **Palabra clave + Captcha SVG verificador** | ⚠️ Confirmación simple | ❌ Peligro de borrado |
 | **Portafolio PDF con código QR sin depender de IA** | ✅ **Generación instantánea 100% determinista** | ❌ No incluido | ❌ Inexistente |
 | **Boletín E-Card automático (Mañana/Tarde/Noche)** | ✅ **Solo envía cuando hay actividad real** | ❌ Correos individuales o spam | ❌ Sin notificaciones de cliente |
 | **Idioma, soporte y cobro en MXN** | ✅ **100% Español Editorial · Planes en MXN** | ❌ Interfaz/soporte centrado en inglés | ⚠️ Genérico |
 
 ### Identidad & Ventajas Clave frente a la Competencia
 1. **¿Por qué el nombre `StudioPhoto`?** En el mundo de plataformas digitales (`YouTube Studio`, `Android Studio`, `StudioBinder`), **`Studio`** define al **software y centro de trabajo en la nube**, mientras **`Photo`** define tu especialidad (**Photo**grafía profesional). No es una traducción literal de un local físico: es **tu *Studio* en la nube para *Photo*grafía profesional**, diseñado desde cero para el mercado en español.
-2. **Tus colecciones privadas siguen vendiendo por ti:** En otras plataformas, si marcas todas tus bodas o XV años como privadas, tu página de *Colecciones* queda vacía. StudioPhoto permite mostrarlas como un **slide automático de 5 fotos aleatorias** o con **portada difuminada** y candado: tus nuevos prospectos ven tu nivel real de trabajo, pero nadie entra sin PIN.
-3. **Presenta tus sesiones en sala o televisión en grande:** Puedes proyectar cualquier galería desde tu laptop, tablet o celular hacia una Smart TV con **Chrome Cast, AirPlay o Smart View** usando el **Modo Presentación + Modo Cine** — la interfaz desaparece tras 3.2 s y conserva la marca de agua protectora mientras disfrutan las fotos en familia.
-4. **Cero fricción operativa y cero rentas extra por almacenamiento:** Cada fotógrafo maneja únicamente **una Google Drive API Key v3** (sin scripts intermedios complejos), su propio número de **WhatsApp**, su **correo Gmail titular** para acceso administrativo seguro y su **correo de reportes E-Card**.
+2. **Tus colecciones públicas y privadas cobran vida:** En lugar de portadas estáticas que nadie nota, StudioPhoto rota automáticamente un **slide de hasta 10 fotos aleatorias** en colecciones públicas y privadas (o muestra portada difuminada con candado) además de permitir elegir la portada con **un clic en hover** dentro del editor.
+3. **Enlaces directos listos para redes sociales:** Comparte tu catálogo completo (`studiophotomx.vercel.app/<estudio>/galeria`), tu biografía (`/<estudio>/biografia`), cotizaciones (`/<estudio>/contacto`) o portal privado (`/<estudio>/portal`) en 1 clic sin obligar al prospecto a navegar manualmente.
+4. **Presenta tus sesiones en sala o televisión en grande:** Puedes proyectar cualquier galería desde tu laptop, tablet o celular hacia una Smart TV con **Chrome Cast, AirPlay o Smart View** usando el **Modo Presentación + Modo Cine** — la interfaz desaparece tras 3.2 s y conserva la marca de agua protectora mientras disfrutan las fotos en familia.
+5. **Flujo real para Adobe Lightroom & Capture One + Avisos de Vigencia:** Filtra descargas y favoritas por **galería** o **cliente**, abre miniaturas en vista rápida sin perder tu pestaña en el Backend, copia nombres separados por coma listos para **Lightroom**, descarga `.TXT` para **Capture One** y notifica automáticamente al `clientEmail` de la colección (y por WhatsApp) antes de que venza su galería.
 
 ---
 
 ## 🎯 ¿Por qué contratar tu espacio en StudioPhoto?
 
-- **URL Independiente o Dominio Propio:** Tu marca en `studiophotomx.vercel.app/tu-estudio` (o tu propio dominio) con logotipo, favicon, colores, biografía, equipo técnico y paquetes editables al instante.
-- **Importación Directa de Fotos y Video desde Google Drive:** Sincroniza y actualiza carpetas completas en un clic (`🔄 Actualizar desde Drive`), leyendo dimensiones, miniaturas HD, reproducción de video en visor y **metadatos EXIF reales**.
-- **Entrega Privada con Doble PIN y Vigencia:** PIN de apertura para colecciones confidenciales, PIN independiente para descargas `.JPG` / `.ZIP` en máxima resolución y fecha de expiración automática.
-- **Control Total de Clientes (Leads, Descargas y Favoritos):** Cada descarga y fotografía marcada como favorita ❤️ queda auditada con nombre, correo y teléfono verificado a **10 dígitos**, lista para exportar a CSV o copiar como filtro directo para **Adobe Lightroom**.
-- **Portafolio Editorial en PDF con QR en Segundos:** Genera un PDF profesional (Oscuro Editorial o Claro Imprimible) listo para enviar a novios, marcas o wedding planners sin depender de herramientas externas de IA.
+- **URL Independiente o Dominio Propio + Rutas por Sección:** Tu marca en `studiophotomx.vercel.app/tu-estudio` con enlaces directos `/galeria`, `/biografia`, `/contacto` y `/portal`, logotipo, favicon, colores, biografía, equipo técnico y paquetes editables al instante.
+- **Importación Directa de Fotos y Video desde Google Drive:** Sincroniza y actualiza carpetas completas en un clic (`🔄 Actualizar desde Drive`), elige la portada pasando el cursor (`Fijar portada`), leyendo dimensiones, miniaturas HD, reproducción de video en visor y **metadatos EXIF reales**.
+- **Entrega Privada con Doble PIN Alfanumérico (6 caracteres) y Vigencia:** PIN de apertura para colecciones confidenciales, PIN siempre distinto para descargas `.JPG` / `.ZIP` en máxima resolución y recordatorios automáticos por correo (solo cuando la colección tiene `clientEmail`) y WhatsApp antes de caducar.
+- **Control Total de Clientes (Filtros, Lightroom/Capture One & Retorno Intacto):** Cada descarga y fotografía marcada como favorita ❤️ queda auditada con nombre, correo y teléfono verificado a **10 dígitos**, filtrable por galería/cliente, navegable en lightbox sin salir del Backend y exportable en CSV, lista Lightroom (`,`) o `.TXT` para Capture One.
+- **Protección Anti-Accidentes con Captcha & Portafolio PDF con QR:** Todas las acciones destructivas (borrar galerías, usuarios, logs o restablecer BD/CMS) requieren palabra clave y **Captcha SVG**. Además genera PDFs editoriales con QR en segundos sin depender de herramientas externas de IA.
 
 ---
 
@@ -135,6 +139,7 @@ Implementado 100% en servidor (`/api/newsletter-digest.ts` + Vercel Cron Jobs) e
   - **Tarde (`14:00` h):** Agrupa la actividad desde las 09:00 h.
   - **Noche (`20:00` h):** Agrupa la actividad desde las 14:00 h.
 - **Boletín E-Card Solo con Colecciones Activas:** Muestra miniaturas y E-cards **únicamente de las colecciones que tuvieron movimientos reales en el bloque**, separando claramente las **novedades del bloque** (`+N en bloque`) del **acumulado histórico** (`Total: X`) en KPIs de Favoritos, Descargas, Vistas y Contactos.
+- **Avisos de Vigencia al Cliente (`clientEmail` únicamente):** En la edición matutina (`09:00` h CDMX), si una colección próxima a caducar (7, 3, 1 o 0 días) tiene un correo registrado en `Correo del Cliente`, envía un E-Card amigable invitándolo a respaldar sus fotos; **si no hay correo en la colección, no se envía ningún correo**. También permite envío manual inmediato o recordatorio por WhatsApp desde el Backend.
 - **Respeto Estricto a Horarios de Descanso (`22:00 – 08:59` h):** Bloqueo automático nocturno en el servidor; cualquier movimiento nocturno se entrega limpiamente en el boletín de las 09:00 h.
 - **Cero Exposición de Datos Personales:** El boletín consulta métricas sin PII (`studioActivity`) y resúmenes visuales de galerías, enviando el enlace seguro para revisar el detalle completo dentro del panel autenticado.
 
@@ -164,13 +169,13 @@ Toda la plataforma opera en tiempo real con **Firebase Authentication** y **Clou
 
 ## ✨ Todas las Funcionalidades del Estudio
 
-1. **Navegación Editorial & Historial Nativo (`pushState` / `popstate`):** Inicio directo en Biografía, navegación sincronizada con el botón *Atrás* en móviles y escritorio sin saturar el historial en el visor Lightbox.
-2. **Exhibición Segura de Galerías Privadas (`slide` / `blurred` / `hidden`):** Presume sesiones privadas con un slide automático de **5 fotos aleatorias** (o portada difuminada) protegidas por PIN de acceso y botón directo de **solicitud de PIN por WhatsApp** al fotógrafo titular.
+1. **Enlaces Directos por Sección & Navegación Nativa (`pushState` / `popstate`):** Comparte URLs directas (`/<estudio>/galeria`, `/biografia`, `/contacto`, `/portal`) y navega sincronizado con el botón *Atrás*; al previsualizar miniaturas desde *Descargas* o *Favoritos*, cierras el visor y regresas exactamente a tu pestaña del Backend.
+2. **Slide de hasta 10 Fotos Aleatorias & Selector Hover de Portada:** Exhibe colecciones públicas y privadas en un slide dinámico de hasta **10 fotos aleatorias** (o portada difuminada / oculta) protegidas por doble PIN de 6 caracteres con botón de **solicitud por WhatsApp** y selección visual de portada en hover.
 3. **Visor HD con Presentación, TV Cast & Escudo Anticopia:** Pase automático (`3s/5s/8s`), modo cine con ocultamiento de controles, precarga de siguiente foto, protección `@media print`, velo anti-captura y soporte para video desde Drive.
 4. **Galerías Editoriales Íntegras (`object-contain`):** Portadas sin recortes sobre halo ambiental difuminado, clicables en alta resolución, orden manual de galerías y 5 modos rápidos de ordenamiento de fotos (`Original`, `Más recientes`, `Más antiguas`, `Nombre A–Z`, `Aleatorio`).
-5. **Exportador de Portafolio PDF (Sin IA, con QR):** Tema Oscuro Editorial o Claro Imprimible, fecha viva, selección de colecciones, tarifas editables y código QR escaneable.
-6. **Campanita de Notificaciones Sincronizada en la Nube:** Agrupa descargas, favoritos y cotizaciones con estado de lectura persistido entre dispositivos.
-7. **Enlaces Directos Compartibles (`?galeria=...&foto=...`):** Desbloqueo automático por PIN al abrir enlaces privados y deshabilitación automática de descargas al vencer la vigencia de la galería.
+5. **Filtros, Lightroom/Capture One & Portafolio PDF con QR:** Filtra *Descargas* y *Favoritos* por galería o cliente, copia favoritas para **Adobe Lightroom (`,`)**, descarga lista `.TXT` para **Capture One** o genera un Portafolio PDF con QR escaneable.
+6. **Recordatorios de Vigencia (Correo & WhatsApp) + Campanita en la Nube:** Avisos automáticos (solo si la colección tiene `clientEmail`) y botones manuales por Correo/WhatsApp antes de caducar, además de notificaciones de actividad persistidas en Firestore.
+7. **Seguridad Anti-Accidentes con Captcha SVG:** Confirmación obligatoria con palabra clave y captcha visual al eliminar galerías, usuarios, historiales o restablecer CMS/base de datos.
 8. **Sincronización Exclusiva con Google Drive API Key v3:** Configuración simplificada con una sola clave por estudio (más OAuth opcional), importación por carpeta y lectura automática de **EXIF real con velocidad en fracción (`1/250s`)**.
 9. **CMS Completo, Instagram Oficial & Temas de Temporada:** Presets instantáneos (Oscuro Editorial, Blanco Galería, Navidad, Halloween, San Valentín, Primavera), iconos vectoriales temáticos y sonido opcional de obturador mecánico en el footer.
 
@@ -182,7 +187,7 @@ Toda la plataforma opera en tiempo real con **Firebase Authentication** y **Clou
 studiophoto/
 ├── api/
 │   ├── download.ts                     # Proxy serverless seguro para descarga .JPG sin CORS (anti-SSRF)
-│   └── newsletter-digest.ts            # Boletín E-Card SMTP por estudio (3 horarios, descanso y solo colecciones activas)
+│   └── newsletter-digest.ts            # Boletín E-Card SMTP por estudio y avisos automáticos/manuales de vigencia al clientEmail
 ├── public/assets/aistudio/             # Capturas oficiales de guía rápida del Manual de API Key
 ├── firebase-applet-config.json         # Configuración del proyecto Firebase / Firestore
 ├── firebase-blueprint.json             # Esquema estructural sincronizado de colecciones Firestore
@@ -193,16 +198,17 @@ studiophoto/
     ├── components/
     │   ├── AdminAuthModal.tsx          # Inicio de sesión administrativo exclusivo con Google Auth
     │   ├── AdminNotificationBell.tsx   # Campanita de alertas en tiempo real sincronizada en Firestore
-    │   ├── AdminPanel.tsx              # Backend completo por estudio (Galerías, Drive API Key, CMS, Temas, Manual, Auditoría)
+    │   ├── AdminPanel.tsx              # Backend por estudio (Galerías, selector visual de portada, Lightroom/Capture One, avisos, CMS)
     │   ├── AuthModal.tsx               # Acceso y registro básico para clientes
     │   ├── BiographyPage.tsx           # Portada editorial de estudio (Biografía, Principios, Equipo Técnico)
     │   ├── ClientPortalPage.tsx        # Portal privado por PIN de apertura (protegido contra adivinación parcial)
     │   ├── CloudSyncToast.tsx          # Feedback visual de sincronización en nube
     │   ├── ContactPage.tsx             # Cotizaciones con honeypot anti-spam, 10 dígitos y WhatsApp directo
+    │   ├── DangerConfirmModal.tsx      # Modal de confirmación con captcha SVG visual y frase exacta para borrados destructivos
     │   ├── FavoriteAuthModal.tsx       # Registro validado al marcar favoritos ❤️
     │   ├── FirebaseAuthBanner.tsx      # Recordatorio de vinculación Google Auth para escrituras protegidas
     │   ├── Footer.tsx                  # Pie dinámico con control de sonido de obturador y enlaces fijos
-    │   ├── GalleryGrid.tsx             # Catálogo público con modo slide aleatorio (5 fotos), difuminado u oculto en privadas
+    │   ├── GalleryGrid.tsx             # Catálogo público con modo slide aleatorio (hasta 10 fotos), difuminado u oculto en privadas
     │   ├── GalleryView.tsx             # Vista editorial, ordenamiento rápido, favoritos y descarga .ZIP/.JPG
     │   ├── InstagramFeed.tsx           # Carrusel oficial de publicaciones de Instagram
     │   ├── Navbar.tsx                  # Barra de navegación editorial responsiva

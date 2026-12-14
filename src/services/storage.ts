@@ -8,7 +8,12 @@ import {
 } from './firestoreSync';
 import { emitCloudStatus, formatFirestoreErrorReason } from './cloudFeedback';
 import { DEFAULT_APPEARANCE } from '../utils/themePresets';
-import { getActiveTenantId, getScopedStorageKey, isDefaultTenant } from './tenantService';
+import {
+  getActiveTenantId,
+  getScopedStorageKey,
+  isDefaultTenant,
+  parseTabFromSegment,
+} from './tenantService';
 
 const STORAGE_KEY_GALLERIES = 'lente_abierto_galleries_v2';
 const STORAGE_KEY_INQUIRIES = 'lente_abierto_inquiries_v2';
@@ -1335,6 +1340,14 @@ export function getGalleryShareUrl(gallery: Gallery, photoId?: string): string {
     : `?galeria=${encodeURIComponent(identifier)}`;
   if (typeof window === 'undefined') return fallback;
   const url = new URL(window.location.href);
+  const parts = url.pathname.split('/').filter(Boolean);
+  if (parts.length >= 2) {
+    url.pathname = `/${parts[0]}/galeria`;
+  } else if (parts.length === 1) {
+    url.pathname = parseTabFromSegment(parts[0]) ? '/galeria' : `/${parts[0]}/galeria`;
+  } else {
+    url.pathname = '/galeria';
+  }
   url.search = '';
   url.hash = '';
   url.searchParams.set('galeria', identifier);

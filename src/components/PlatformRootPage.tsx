@@ -249,7 +249,7 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                   Tu <span className="text-amber-400">Studio</span> en la nube para <span className="text-amber-400">Photo</span>grafía profesional.
                 </h1>
                 <p className="text-sm sm:text-base text-zinc-400 font-light leading-relaxed max-w-xl">
-                  <strong className="text-zinc-200 font-medium">StudioPhoto</strong> reúne tu centro de trabajo digital (<em className="text-zinc-200 not-italic">Studio</em>) y tus colecciones editoriales (<em className="text-zinc-200 not-italic">Photo</em>) en un solo espacio: ruta independiente, Google Drive con EXIF real en fracción, presentaciones en modo cine y TV, escudo anticopia y portal privado con PIN.
+                  <strong className="text-zinc-200 font-medium">StudioPhoto</strong> reúne tu centro de trabajo digital (<em className="text-zinc-200 not-italic">Studio</em>) y tus colecciones editoriales (<em className="text-zinc-200 not-italic">Photo</em>) en un solo espacio: enlaces directos por sección (<code className="text-amber-300">/galeria</code>, <code className="text-amber-300">/biografia</code>, <code className="text-amber-300">/contacto</code>), Google Drive con EXIF real en fracción, presentación en TV, escudo anticopia y portal privado con PIN.
                 </p>
               </div>
 
@@ -351,10 +351,10 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                       02
                     </span>
                     <h3 className="font-editorial text-xl text-white">
-                      Galerías Privadas sin Ocultar tu Talento
+                      Galerías con Slide de 10 Fotos y Doble PIN
                     </h3>
                     <p className="text-xs text-zinc-400 font-light leading-relaxed">
-                      Muestra sesiones privadas como slide aleatorio de 5 fotos o portada difuminada, protegidas con PIN de acceso, PIN de descarga y solicitud directa por WhatsApp.
+                      Muestra colecciones públicas o privadas como slide aleatorio de hasta 10 fotos (o portada difuminada), portada elegida con 1 clic en hover, doble PIN independiente de 6 caracteres y solicitud directa por WhatsApp.
                     </p>
                   </div>
 
@@ -375,10 +375,10 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                       04
                     </span>
                     <h3 className="font-editorial text-xl text-white">
-                      Escudo Anticopia, Lightroom &amp; PDF con QR
+                      Lightroom, Avisos de Vigencia &amp; Seguridad
                     </h3>
                     <p className="text-xs text-zinc-400 font-light leading-relaxed">
-                      Marca de agua Canvas, velo anti-captura e impresión, copia de favoritas lista para Adobe Lightroom, boletines E-Card y exportación de portafolio PDF con QR.
+                      Filtra descargas y favoritas por galería o cliente y exporta directo a Adobe Lightroom y Capture One (.TXT). Envía avisos automáticos por correo/WhatsApp antes de caducar, protege borrados con captcha de seguridad y genera PDFs con QR.
                     </p>
                   </div>
                 </div>
@@ -602,13 +602,13 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                 <div className="p-5 rounded-2xl bg-[#14161a] border border-white/5 space-y-2 text-xs text-zinc-300">
                   <p className="font-medium text-white">Incluye desde el primer día:</p>
                   <p className="text-zinc-400 font-light">
-                    • Tu URL <code className="text-amber-300">/tu-nombre</code> lista para compartir
+                    • Enlaces directos compartibles (<code className="text-amber-300">/tu-nombre/galeria</code>, <code className="text-amber-300">/biografia</code>, <code className="text-amber-300">/contacto</code>)
                   </p>
                   <p className="text-zinc-400 font-light">
                     • Favicon, logo, retrato, Instagram y WhatsApp propios
                   </p>
                   <p className="text-zinc-400 font-light">
-                    • Galerías públicas o protegidas por PIN con Google Drive
+                    • Galerías con slide de 10 fotos, Google Drive, Lightroom y avisos de vigencia
                   </p>
                 </div>
               </div>

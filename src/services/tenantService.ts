@@ -72,17 +72,70 @@ export function sanitizePhotographerSlug(raw: string): string {
 
 const RESERVED_PATH_SEGMENTS = new Set(['api', 'assets', 'favicon.ico', 'index.html', 'manual']);
 
+export type TenantTabRoute = 'galleries' | 'biography' | 'contact' | 'portal' | 'admin' | 'profile';
+
+const TAB_SEGMENT_MAP: Record<TenantTabRoute, string> = {
+  galleries: 'galeria',
+  biography: 'biografia',
+  contact: 'contacto',
+  portal: 'portal',
+  profile: 'perfil',
+  admin: 'backend',
+};
+
+export function parseTabFromSegment(segment?: string | null): TenantTabRoute | null {
+  const clean = (segment || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+  if (!clean) return null;
+  if (['galeria', 'galerias', 'colecciones', 'portafolio', 'galleries'].includes(clean)) {
+    return 'galleries';
+  }
+  if (['biografia', 'bio', 'acerca', 'estudio', 'biography'].includes(clean)) {
+    return 'biography';
+  }
+  if (['contacto', 'cotizar', 'cotizacion', 'contact'].includes(clean)) {
+    return 'contact';
+  }
+  if (['portal', 'clientes', 'cliente', 'pin'].includes(clean)) {
+    return 'portal';
+  }
+  if (['perfil', 'mi-perfil', 'profile'].includes(clean)) {
+    return 'profile';
+  }
+  if (['backend', 'admin', 'panel'].includes(clean)) {
+    return 'admin';
+  }
+  return null;
+}
+
+export function getPathSegmentForTab(tab: TenantTabRoute): string {
+  return TAB_SEGMENT_MAP[tab] || 'biografia';
+}
+
+function getCleanPathParts(pathname: string = ''): string[] {
+  const cleanPath = (pathname || (typeof window !== 'undefined' ? window.location.pathname : '/'))
+    .split('?')[0]
+    .split('#')[0];
+  return cleanPath
+    .split('/')
+    .map((s) => {
+      try {
+        return decodeURIComponent(s).trim();
+      } catch {
+        return s.trim();
+      }
+    })
+    .filter(Boolean);
+}
+
 export function extractSlugFromPathname(pathname: string = ''): string | null {
   try {
-    const cleanPath = (pathname || (typeof window !== 'undefined' ? window.location.pathname : '/'))
-      .split('?')[0]
-      .split('#')[0];
-    const parts = cleanPath
-      .split('/')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const parts = getCleanPathParts(pathname);
     if (parts.length === 0) return null;
-    const candidate = decodeURIComponent(parts[0]).toLowerCase();
+    const candidate = parts[0].toLowerCase();
     if (!candidate || RESERVED_PATH_SEGMENTS.has(candidate) || candidate.includes('.')) {
       return null;
     }
@@ -94,17 +147,32 @@ export function extractSlugFromPathname(pathname: string = ''): string | null {
 
 export function isManualPathname(pathname: string = ''): boolean {
   try {
-    const cleanPath = (pathname || (typeof window !== 'undefined' ? window.location.pathname : '/'))
-      .split('?')[0]
-      .split('#')[0];
-    const parts = cleanPath
-      .split('/')
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
+    const parts = getCleanPathParts(pathname).map((s) => s.toLowerCase());
     return parts.length === 1 && parts[0] === 'manual';
   } catch {
     return false;
   }
+}
+
+export function isCustomDomainHost(
+  photographer: Pick<PhotographerTenant, 'customDomain'>,
+  hostname?: string
+): boolean {
+  const host = (
+    hostname ||
+    (typeof window !== 'undefined' ? window.location.hostname : '')
+  )
+    .trim()
+    .toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.vercel.app') || host.endsWith('.run.app')) {
+    return false;
+  }
+  const custom = (photographer.customDomain || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/+$/, '');
+  return Boolean(custom && custom === host);
 }
 
 export function getTenantPublicUrl(photographer: Pick<PhotographerTenant, 'slug' | 'customDomain'>): string {
@@ -117,6 +185,26 @@ export function getTenantPublicUrl(photographer: Pick<PhotographerTenant, 'slug'
       ? window.location.origin
       : PLATFORM_BASE_URL;
   return `${base}/${encodeURIComponent(photographer.slug)}`;
+}
+
+export function getTenantSectionUrl(
+  photographer: Pick<PhotographerTenant, 'slug' | 'customDomain'>,
+  tab: TenantTabRoute
+): string {
+  const baseUrl = getTenantPublicUrl(photographer).replace(/\/+$/, '');
+  return `${baseUrl}/${getPathSegmentForTab(tab)}`;
+}
+
+export function getTenantSectionPath(
+  photographer: Pick<PhotographerTenant, 'slug' | 'customDomain'>,
+  tab: TenantTabRoute,
+  hostname?: string
+): string {
+  const segment = getPathSegmentForTab(tab);
+  if (isCustomDomainHost(photographer, hostname)) {
+    return `/${segment}`;
+  }
+  return `/${encodeURIComponent(photographer.slug)}/${segment}`;
 }
 
 export function getPhotographerValidityStatus(photographer: PhotographerTenant): {
@@ -166,6 +254,7 @@ export function resolveTenantFromList(
   tenant: PhotographerTenant | null;
   requestedSlug: string | null;
   notFound: boolean;
+  initialTab: TenantTabRoute;
 } {
   const list = photographers.length > 0 ? photographers : [DEFAULT_PRIMARY_PHOTOGRAPHER];
   const host = (
@@ -174,6 +263,7 @@ export function resolveTenantFromList(
   )
     .trim()
     .toLowerCase();
+  const parts = getCleanPathParts(pathname);
 
   if (isManualPathname(pathname)) {
     return {
@@ -183,10 +273,32 @@ export function resolveTenantFromList(
       tenant: null,
       requestedSlug: 'manual',
       notFound: false,
+      initialTab: 'biography',
     };
   }
 
-  // 1. Explicit URL path segment (studiophotomx.vercel.app/<slug>) takes precedence
+  // 1. Check custom domain first (supports tudominio.com and tudominio.com/galeria)
+  if (host && host !== 'localhost' && !host.endsWith('.vercel.app') && !host.endsWith('.run.app')) {
+    const byDomain = list.find(
+      (p) =>
+        p.customDomain &&
+        p.customDomain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '') === host
+    );
+    if (byDomain) {
+      const domainTab = parts.length === 1 ? parseTabFromSegment(parts[0]) : parts.length >= 2 ? parseTabFromSegment(parts[1]) : null;
+      return {
+        mode: 'tenant',
+        isPlatformRoot: false,
+        isManualPage: false,
+        tenant: byDomain,
+        requestedSlug: byDomain.slug,
+        notFound: false,
+        initialTab: domainTab || 'biography',
+      };
+    }
+  }
+
+  // 2. Explicit URL path segment (studiophotomx.vercel.app/<slug> or /<slug>/<section>)
   const pathSlug = extractSlugFromPathname(pathname);
   if (pathSlug) {
     const matched = list.find(
@@ -195,6 +307,7 @@ export function resolveTenantFromList(
         p.id.toLowerCase() === pathSlug
     );
     if (matched) {
+      const sectionTab = parseTabFromSegment(parts[1]) || 'biography';
       return {
         mode: 'tenant',
         isPlatformRoot: false,
@@ -202,6 +315,7 @@ export function resolveTenantFromList(
         tenant: matched,
         requestedSlug: pathSlug,
         notFound: false,
+        initialTab: sectionTab,
       };
     }
     return {
@@ -211,26 +325,8 @@ export function resolveTenantFromList(
       tenant: null,
       requestedSlug: pathSlug,
       notFound: true,
+      initialTab: 'biography',
     };
-  }
-
-  // 2. Check custom domain match (e.g. fotos.estudio.com or dedicated studio domain)
-  if (host && host !== 'localhost' && !host.endsWith('.vercel.app') && !host.endsWith('.run.app')) {
-    const byDomain = list.find(
-      (p) =>
-        p.customDomain &&
-        p.customDomain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '') === host
-    );
-    if (byDomain) {
-      return {
-        mode: 'tenant',
-        isPlatformRoot: false,
-        isManualPage: false,
-        tenant: byDomain,
-        requestedSlug: byDomain.slug,
-        notFound: false,
-      };
-    }
   }
 
   // 3. Root "/" -> StudioPhoto Platform Hub & Master Super Admin Console
@@ -241,6 +337,7 @@ export function resolveTenantFromList(
     tenant: null,
     requestedSlug: null,
     notFound: false,
+    initialTab: 'biography',
   };
 }
 
