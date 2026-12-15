@@ -30,7 +30,7 @@ function isSafePublicHttpUrl(rawUrl: string): boolean {
 
 export default defineConfig(() => {
   return {
-    base: './',
+    base: '/',
     plugins: [
       react(),
       tailwindcss(),

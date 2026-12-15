@@ -654,7 +654,15 @@ export default function App() {
 
   // Resolve deep-linked gallery (?galeria=slug-or-id&foto=photo-id) once galleries load
   useEffect(() => {
-    if (!pendingSharedSlug || galleries.length === 0) return;
+    if (
+      !pendingSharedSlug ||
+      tenantResolution.notFound ||
+      tenantResolution.isPlatformRoot ||
+      tenantResolution.isManualPage ||
+      galleries.length === 0
+    ) {
+      return;
+    }
     const cleanTarget = pendingSharedSlug.trim().toLowerCase();
     const matched = galleries.find(
       (g) =>
@@ -935,6 +943,19 @@ export default function App() {
     photographers.find((p) => p.id === DEFAULT_TENANT_ID || p.isDefault) ||
     DEFAULT_PRIMARY_PHOTOGRAPHER;
   const founderPortfolioPath = getTenantPublicUrl(founderStudio);
+
+  if (!photographersSyncedFromCloud && tenantResolution.notFound) {
+    return (
+      <div className="min-h-screen bg-[#0c0d0e] text-zinc-300 flex items-center justify-center p-6">
+        <div className="text-center space-y-3">
+          <div className="w-8 h-8 rounded-full border-2 border-amber-500/30 border-t-amber-400 animate-spin mx-auto" />
+          <p className="text-xs font-mono uppercase tracking-[0.22em] text-zinc-400">
+            Cargando estudio...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (photographersSyncedFromCloud && tenantResolution.notFound && !isSuperAdmin) {
     return (
