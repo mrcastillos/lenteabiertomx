@@ -258,15 +258,17 @@ service cloud.firestore {
 
     function isValidStudioActivity(data, activityId) {
       return data.keys().hasOnly([
-          'photographerId', 'inquiriesCount', 'downloadsCount', 'favoritesCount',
-          'lastInquiryAt', 'lastDownloadAt', 'lastFavoriteAt',
+          'photographerId', 'profileVisits', 'inquiriesCount', 'downloadsCount', 'favoritesCount',
+          'lastVisitAt', 'lastInquiryAt', 'lastDownloadAt', 'lastFavoriteAt',
           'recentFavorites', 'recentDownloads', 'updatedAt'
         ]) &&
         data.keys().hasAll(['photographerId', 'updatedAt']) &&
         data.photographerId == activityId &&
+        isOptionalCount(data, 'profileVisits') &&
         isOptionalCount(data, 'inquiriesCount') &&
         isOptionalCount(data, 'downloadsCount') &&
         isOptionalCount(data, 'favoritesCount') &&
+        isOptionalString(data, 'lastVisitAt', 64) &&
         isOptionalString(data, 'lastInquiryAt', 64) &&
         isOptionalString(data, 'lastDownloadAt', 64) &&
         isOptionalString(data, 'lastFavoriteAt', 64) &&
@@ -506,6 +508,7 @@ service cloud.firestore {
       allow get: if isValidId(photographerId);
       allow create: if isValidId(photographerId) &&
         isValidStudioActivity(request.resource.data, photographerId) &&
+        isValidInitialPulseField(request.resource.data, 'profileVisits') &&
         isValidInitialPulseField(request.resource.data, 'inquiriesCount') &&
         isValidInitialPulseField(request.resource.data, 'downloadsCount') &&
         isValidInitialPulseField(request.resource.data, 'favoritesCount') &&
@@ -518,10 +521,11 @@ service cloud.firestore {
         isValidStudioActivity(request.resource.data, photographerId) &&
         request.resource.data.photographerId == resource.data.photographerId &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'photographerId', 'inquiriesCount', 'downloadsCount', 'favoritesCount',
-          'lastInquiryAt', 'lastDownloadAt', 'lastFavoriteAt',
+          'photographerId', 'profileVisits', 'inquiriesCount', 'downloadsCount', 'favoritesCount',
+          'lastVisitAt', 'lastInquiryAt', 'lastDownloadAt', 'lastFavoriteAt',
           'recentFavorites', 'recentDownloads', 'updatedAt'
         ]) &&
+        isValidMonotonicPulseField(request.resource.data, resource.data, 'profileVisits') &&
         isValidMonotonicPulseField(request.resource.data, resource.data, 'inquiriesCount') &&
         isValidMonotonicPulseField(request.resource.data, resource.data, 'downloadsCount') &&
         isValidMonotonicPulseField(request.resource.data, resource.data, 'favoritesCount');

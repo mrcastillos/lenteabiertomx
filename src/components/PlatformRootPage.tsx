@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   ArrowRight,
   Lock,
@@ -14,6 +14,7 @@ import {
   PhotographerTenant,
   PlatformPlanConfig,
   PlatformPricingConfig,
+  StudioActivityStats,
 } from '../types';
 import {
   DEFAULT_TENANT_ID,
@@ -26,7 +27,12 @@ import {
   computeEffectivePlanPricing,
   getEffectiveDiscountStatus,
 } from '../services/platformPricingService';
-import { saveInquiryToCloud } from '../services/firestoreSync';
+import {
+  saveInquiryToCloud,
+  subscribeToStudioActivity,
+  recordStudioProfileVisit,
+  getStoredStudioActivity,
+} from '../services/firestoreSync';
 import { emitCloudStatus, formatFirestoreErrorReason } from '../services/cloudFeedback';
 import { ThemedCameraIcon } from './ThemedCameraIcon';
 import heroShowcaseImg from '../assets/images/studiophoto_hero_showcase_1796144348060.jpg';
@@ -71,6 +77,15 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
   const [submitted, setSubmitted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const lastSubmittedAtRef = useRef<number>(0);
+  const [platformActivity, setPlatformActivity] = useState<StudioActivityStats>(() =>
+    getStoredStudioActivity(PLATFORM_INQUIRIES_TENANT_ID)
+  );
+
+  useEffect(() => {
+    const unsub = subscribeToStudioActivity(setPlatformActivity, PLATFORM_INQUIRIES_TENANT_ID);
+    recordStudioProfileVisit(PLATFORM_INQUIRIES_TENANT_ID).catch(() => {});
+    return () => unsub();
+  }, []);
 
   const selectedPlan = plans.find((p) => p.id === selectedPlanId) || plans[0];
   const selectedPlanComputed = computeEffectivePlanPricing(
@@ -852,7 +867,13 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
       {/* Quiet Footer */}
       <footer className="border-t border-white/5 bg-[#090a0c] py-8 text-xs text-zinc-500">
         <div className="max-w-7xl mx-auto px-4 sm:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p>© {new Date().getFullYear()} StudioPhoto · Tu Studio en la nube para Photografía profesional.</p>
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-2.5 gap-y-1">
+            <p>© {new Date().getFullYear()} StudioPhoto · Tu Studio en la nube para Photografía profesional.</p>
+            <span className="text-zinc-700" aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums text-[11px] text-zinc-400">
+              Visitas: {Math.max(1, platformActivity.profileVisits).toLocaleString('es-MX')}
+            </span>
+          </div>
           <div className="flex items-center gap-4">
             <a href={founderUrl} className="text-zinc-400 hover:text-amber-400 transition-colors">
               Lente Abierto MX (/lenteabiertomx)

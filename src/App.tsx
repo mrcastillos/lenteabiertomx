@@ -36,6 +36,7 @@ import {
   FavoriteLog,
   PhotographerTenant,
   PlatformPricingConfig,
+  StudioActivityStats,
 } from './types';
 import {
   getStoredGalleries,
@@ -79,6 +80,9 @@ import {
   subscribeToPhotographers,
   subscribeToPlatformPricing,
   savePlatformPricingToCloud,
+  getStoredStudioActivity,
+  subscribeToStudioActivity,
+  recordStudioProfileVisit,
 } from './services/firestoreSync';
 import { getStoredPlatformPricing } from './services/platformPricingService';
 import {
@@ -143,6 +147,9 @@ export default function App() {
   const [siteContent, setSiteContent] = useState<SiteContentConfig>(() => getStoredSiteContent());
   const [platformPricing, setPlatformPricing] = useState<PlatformPricingConfig>(() =>
     getStoredPlatformPricing()
+  );
+  const [studioActivity, setStudioActivity] = useState<StudioActivityStats>(() =>
+    getStoredStudioActivity(activeTenantId)
   );
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isAdminAuthModalOpen, setIsAdminAuthModalOpen] = useState(false);
@@ -291,6 +298,14 @@ export default function App() {
         }, activeTenantId)
       : () => {};
 
+    const unsubStudioActivity = subscribeToStudioActivity((stats) => {
+      setStudioActivity(stats);
+    }, activeTenantId);
+
+    if (currentTab !== 'admin') {
+      recordStudioProfileVisit(activeTenantId).catch(() => {});
+    }
+
     flushPendingCloudLogs(true).catch(() => {});
 
     return () => {
@@ -298,6 +313,7 @@ export default function App() {
       unsubContent();
       unsubUsers();
       unsubFavoriteLogs();
+      unsubStudioActivity();
     };
   }, [
     activeTenantId,
@@ -1249,6 +1265,12 @@ export default function App() {
           isAdmin={isAdmin}
           contactConfig={siteContent.contact}
           generalConfig={siteContent.general}
+          studioStats={{
+            profileVisits: Math.max(studioActivity.profileVisits, currentTab === 'admin' ? 0 : 1),
+            galleryViews: galleries.reduce((sum, g) => sum + (g.viewsCount || 0), 0),
+            favoritesCount: Math.max(studioActivity.favoritesCount, favoriteLogs.length),
+            downloadsCount: studioActivity.downloadsCount,
+          }}
         />
       </div>
 

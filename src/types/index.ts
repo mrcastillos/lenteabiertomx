@@ -320,4 +320,12 @@ export interface FavoriteLog {
   timestamp: string;
 }
 
+export interface StudioActivityStats {
+  profileVisits: number;
+  inquiriesCount: number;
+  downloadsCount: number;
+  favoritesCount: number;
+  lastVisitAt?: string;
+  updatedAt?: string;
+}
 

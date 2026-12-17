@@ -171,13 +171,15 @@
     },
     "StudioActivity": {
       "title": "StudioActivity",
-      "description": "Strictly non-PII aggregate counters and timestamps per photography studio for automated digest updates",
+      "description": "Strictly non-PII aggregate counters and timestamps per photography studio for automated digest updates and discreet footer metrics",
       "type": "object",
       "properties": {
         "photographerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_@.\\-]+$" },
+        "profileVisits": { "type": "number" },
         "inquiriesCount": { "type": "number" },
         "downloadsCount": { "type": "number" },
         "favoritesCount": { "type": "number" },
+        "lastVisitAt": { "type": "string", "maxLength": 64 },
         "lastInquiryAt": { "type": "string", "maxLength": 64 },
         "lastDownloadAt": { "type": "string", "maxLength": 64 },
         "lastFavoriteAt": { "type": "string", "maxLength": 64 },

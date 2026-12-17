@@ -22,6 +22,7 @@ import {
   AdminNotificationsState,
   PhotographerTenant,
   PlatformPricingConfig,
+  StudioActivityStats,
 } from '../types';
 import {
   INITIAL_GALLERIES,
@@ -825,6 +826,133 @@ async function recordStudioActivityPulse(
   }
 
   await setDoc(doc(db, 'studioActivity', cleanTenant), payload, { merge: true }).catch(() => {});
+}
+
+const STUDIO_ACTIVITY_CACHE_PREFIX = 'studiophoto_activity_stats_v1_';
+const STUDIO_VISIT_SESSION_PREFIX = 'studiophoto_profile_visit_v1_';
+
+export function getStoredStudioActivity(
+  tenantId: string = getActiveTenantId()
+): StudioActivityStats {
+  const cleanTenant = (tenantId || DEFAULT_TENANT_ID).trim() || DEFAULT_TENANT_ID;
+  const defaults: StudioActivityStats = {
+    profileVisits: 0,
+    inquiriesCount: 0,
+    downloadsCount: 0,
+    favoritesCount: 0,
+  };
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = localStorage.getItem(`${STUDIO_ACTIVITY_CACHE_PREFIX}${cleanTenant}`);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    return {
+      profileVisits: Math.max(0, Number(parsed?.profileVisits) || 0),
+      inquiriesCount: Math.max(0, Number(parsed?.inquiriesCount) || 0),
+      downloadsCount: Math.max(0, Number(parsed?.downloadsCount) || 0),
+      favoritesCount: Math.max(0, Number(parsed?.favoritesCount) || 0),
+      lastVisitAt: typeof parsed?.lastVisitAt === 'string' ? parsed.lastVisitAt : undefined,
+      updatedAt: typeof parsed?.updatedAt === 'string' ? parsed.updatedAt : undefined,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function saveStoredStudioActivity(tenantId: string, stats: StudioActivityStats): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(`${STUDIO_ACTIVITY_CACHE_PREFIX}${tenantId}`, JSON.stringify(stats));
+  } catch {}
+}
+
+export function subscribeToStudioActivity(
+  onUpdate: (stats: StudioActivityStats) => void,
+  tenantId: string = getActiveTenantId()
+) {
+  const cleanTenant = (tenantId || DEFAULT_TENANT_ID).trim() || DEFAULT_TENANT_ID;
+  onUpdate(getStoredStudioActivity(cleanTenant));
+
+  if (!db || !/^[a-zA-Z0-9_@.\-]+$/.test(cleanTenant)) {
+    return () => {};
+  }
+
+  return onSnapshot(
+    doc(db, 'studioActivity', cleanTenant),
+    (snap) => {
+      if (!snap.exists()) {
+        if (snap.metadata.fromCache) return;
+        const emptyStats: StudioActivityStats = {
+          profileVisits: 0,
+          inquiriesCount: 0,
+          downloadsCount: 0,
+          favoritesCount: 0,
+        };
+        saveStoredStudioActivity(cleanTenant, emptyStats);
+        onUpdate(emptyStats);
+        return;
+      }
+      const data = snap.data() || {};
+      const stats: StudioActivityStats = {
+        profileVisits: Math.max(0, Number(data.profileVisits) || 0),
+        inquiriesCount: Math.max(0, Number(data.inquiriesCount) || 0),
+        downloadsCount: Math.max(0, Number(data.downloadsCount) || 0),
+        favoritesCount: Math.max(0, Number(data.favoritesCount) || 0),
+        lastVisitAt: typeof data.lastVisitAt === 'string' ? data.lastVisitAt : undefined,
+        updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
+      };
+      saveStoredStudioActivity(cleanTenant, stats);
+      onUpdate(stats);
+    },
+    (err) => {
+      console.warn('Studio activity subscription error:', err);
+    }
+  );
+}
+
+export async function recordStudioProfileVisit(
+  tenantId: string = getActiveTenantId()
+): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  const cleanTenant = (tenantId || DEFAULT_TENANT_ID).trim() || DEFAULT_TENANT_ID;
+  if (!/^[a-zA-Z0-9_@.\-]+$/.test(cleanTenant)) return false;
+
+  const sessionKey = `${STUDIO_VISIT_SESSION_PREFIX}${cleanTenant}`;
+  try {
+    if (sessionStorage.getItem(sessionKey) === '1') {
+      return false;
+    }
+    sessionStorage.setItem(sessionKey, '1');
+  } catch {
+    return false;
+  }
+
+  const current = getStoredStudioActivity(cleanTenant);
+  const optimistic: StudioActivityStats = {
+    ...current,
+    profileVisits: current.profileVisits + 1,
+    lastVisitAt: new Date().toISOString(),
+  };
+  saveStoredStudioActivity(cleanTenant, optimistic);
+
+  if (!db) return true;
+  const nowIso = new Date().toISOString();
+  try {
+    await setDoc(
+      doc(db, 'studioActivity', cleanTenant),
+      {
+        photographerId: cleanTenant,
+        profileVisits: increment(1),
+        lastVisitAt: nowIso,
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    console.warn('Error recording studio profile visit:', err);
+    return false;
+  }
 }
 
 export async function saveDownloadLogToCloud(

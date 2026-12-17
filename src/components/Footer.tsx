@@ -10,12 +10,20 @@ import {
   playShutterClick,
 } from '../utils/shutterSound';
 
+export interface FooterStudioStats {
+  profileVisits: number;
+  galleryViews: number;
+  favoritesCount: number;
+  downloadsCount: number;
+}
+
 interface FooterProps {
   onSelectTab: (tab: 'galleries' | 'biography' | 'contact' | 'portal' | 'admin' | 'profile') => void;
   onOpenAdminAuth: () => void;
   isAdmin: boolean;
   contactConfig?: SiteContentConfig['contact'];
   generalConfig?: SiteContentConfig['general'];
+  studioStats?: FooterStudioStats;
 }
 
 export const Footer: React.FC<FooterProps> = ({
@@ -24,6 +32,7 @@ export const Footer: React.FC<FooterProps> = ({
   isAdmin,
   contactConfig = DEFAULT_SITE_CONTENT.contact,
   generalConfig,
+  studioStats,
 }) => {
   const contact = contactConfig || DEFAULT_SITE_CONTENT.contact;
   const rawWa = (contact.whatsapp || contact.phone || '').replace(/[^0-9]/g, '');
@@ -194,6 +203,44 @@ export const Footer: React.FC<FooterProps> = ({
                 <Shield className="w-4 h-4 text-emerald-400 flex-shrink-0" />
                 <span>{generalConfig?.footerSecurityText || 'Descargas seguras protegidas con PIN & Marcas de agua'}</span>
               </p>
+              {studioStats && (
+                <div className="pt-3">
+                  <div
+                    className="rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-3 space-y-2.5"
+                    aria-label="Estadísticas del estudio"
+                  >
+                    <p className="text-[10px] tracking-[0.18em] uppercase text-zinc-500">
+                      Actividad del estudio
+                    </p>
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
+                      <div>
+                        <p className="text-sm font-mono tabular-nums font-medium text-white leading-none">
+                          {studioStats.profileVisits.toLocaleString('es-MX')}
+                        </p>
+                        <p className="text-[10px] text-zinc-400 mt-1">Visitas al perfil</p>
+                      </div>
+                      <div>
+                        <p className="text-sm font-mono tabular-nums font-medium text-white leading-none">
+                          {studioStats.galleryViews.toLocaleString('es-MX')}
+                        </p>
+                        <p className="text-[10px] text-zinc-400 mt-1">Vistas en galerías</p>
+                      </div>
+                      <div>
+                        <p className="text-sm font-mono tabular-nums font-medium text-white leading-none">
+                          {studioStats.favoritesCount.toLocaleString('es-MX')}
+                        </p>
+                        <p className="text-[10px] text-zinc-400 mt-1">Favoritas</p>
+                      </div>
+                      <div>
+                        <p className="text-sm font-mono tabular-nums font-medium text-white leading-none">
+                          {studioStats.downloadsCount.toLocaleString('es-MX')}
+                        </p>
+                        <p className="text-[10px] text-zinc-400 mt-1">Descargas</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
