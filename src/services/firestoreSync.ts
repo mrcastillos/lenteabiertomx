@@ -10,8 +10,10 @@ import {
   increment,
   query,
   where,
+  limit,
 } from 'firebase/firestore';
 import { db, auth, SUPER_ADMIN_EMAIL } from './firebase';
+import { getMediaThumbnailCandidates, isVideoMedia } from './googleDrive';
 import {
   Gallery,
   SiteContentConfig,
@@ -953,6 +955,172 @@ export async function recordStudioProfileVisit(
     console.warn('Error recording studio profile visit:', err);
     return false;
   }
+}
+
+export interface StudioShowcaseBundle {
+  studioId: string;
+  slidePhotos: { url: string; galleryTitle: string; category: string }[];
+  galleriesCount: number;
+  totalPhotosCount: number;
+  galleryViewsTotal: number;
+  activity: StudioActivityStats;
+  logoUrl?: string;
+  portraitUrl?: string;
+  brandTagline?: string;
+}
+
+export async function fetchPlatformDirectoryShowcase(): Promise<Record<string, StudioShowcaseBundle>> {
+  const result: Record<string, StudioShowcaseBundle> = {};
+  if (!db) return result;
+
+  const ensureEntry = (studioId: string): StudioShowcaseBundle => {
+    const clean = (studioId || DEFAULT_TENANT_ID).trim() || DEFAULT_TENANT_ID;
+    if (!result[clean]) {
+      result[clean] = {
+        studioId: clean,
+        slidePhotos: [],
+        galleriesCount: 0,
+        totalPhotosCount: 0,
+        galleryViewsTotal: 0,
+        activity: {
+          profileVisits: 0,
+          inquiriesCount: 0,
+          downloadsCount: 0,
+          favoritesCount: 0,
+        },
+      };
+    }
+    return result[clean];
+  };
+
+  try {
+    const [galleriesSnap, activitySnap, siteConfigSnap] = await Promise.all([
+      getDocs(query(collection(db, 'galleries'), limit(180))).catch(() => null),
+      getDocs(query(collection(db, 'studioActivity'), limit(120))).catch(() => null),
+      getDocs(query(collection(db, 'siteConfig'), limit(120))).catch(() => null),
+    ]);
+
+    const perStudioPhotoPool = new Map<
+      string,
+      { url: string; galleryTitle: string; category: string }[]
+    >();
+    const perStudioSeenUrls = new Map<string, Set<string>>();
+
+    const pushPhotoForStudio = (
+      studioId: string,
+      url: string | undefined,
+      galleryTitle: string,
+      category: string
+    ) => {
+      const clean = (url || '').trim();
+      if (!clean) return;
+      let seen = perStudioSeenUrls.get(studioId);
+      if (!seen) {
+        seen = new Set<string>();
+        perStudioSeenUrls.set(studioId, seen);
+      }
+      if (seen.has(clean)) return;
+      seen.add(clean);
+      let arr = perStudioPhotoPool.get(studioId);
+      if (!arr) {
+        arr = [];
+        perStudioPhotoPool.set(studioId, arr);
+      }
+      arr.push({ url: clean, galleryTitle, category });
+    };
+
+    if (galleriesSnap) {
+      galleriesSnap.forEach((docSnap) => {
+        const g = docSnap.data() as Gallery;
+        if (!g?.id) return;
+        const tenantId = (g.photographerId || DEFAULT_TENANT_ID).trim() || DEFAULT_TENANT_ID;
+        const entry = ensureEntry(tenantId);
+
+        const visibility = g.isPrivate ? g.privateVisibility || 'slide' : 'slide';
+        if (visibility === 'hidden') return;
+
+        entry.galleriesCount += 1;
+        entry.galleryViewsTotal += Math.max(0, Number(g.viewsCount) || 0);
+        entry.totalPhotosCount += Array.isArray(g.photos) ? g.photos.length : 0;
+
+        if (g.isPrivate && visibility === 'blurred') {
+          return;
+        }
+
+        const galleryLabel = g.title || 'Colección';
+        const categoryLabel = g.category || 'Portafolio';
+
+        if (g.coverPhotoUrl) {
+          pushPhotoForStudio(tenantId, g.coverPhotoUrl, galleryLabel, categoryLabel);
+        }
+
+        if (Array.isArray(g.photos)) {
+          let takenFromGallery = 0;
+          for (const photo of g.photos) {
+            if (isVideoMedia(photo)) continue;
+            const candidates = getMediaThumbnailCandidates(photo, 900);
+            const bestUrl = candidates[0] || photo.thumbnailUrl || photo.url;
+            if (bestUrl) {
+              pushPhotoForStudio(tenantId, bestUrl, galleryLabel, categoryLabel);
+              takenFromGallery += 1;
+            }
+            if (takenFromGallery >= 4) break;
+          }
+        }
+      });
+    }
+
+    perStudioPhotoPool.forEach((pool, tenantId) => {
+      const entry = ensureEntry(tenantId);
+      if (pool.length <= 10) {
+        entry.slidePhotos = pool;
+      } else {
+        const shuffled = [...pool];
+        for (let i = shuffled.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+        }
+        entry.slidePhotos = shuffled.slice(0, 10);
+      }
+    });
+
+    if (activitySnap) {
+      activitySnap.forEach((docSnap) => {
+        const data = docSnap.data() || {};
+        const tenantId = (data.photographerId || docSnap.id || '').trim();
+        if (!tenantId || tenantId === '__platform__') return;
+        const entry = ensureEntry(tenantId);
+        entry.activity = {
+          profileVisits: Math.max(0, Number(data.profileVisits) || 0),
+          inquiriesCount: Math.max(0, Number(data.inquiriesCount) || 0),
+          downloadsCount: Math.max(0, Number(data.downloadsCount) || 0),
+          favoritesCount: Math.max(0, Number(data.favoritesCount) || 0),
+          lastVisitAt: typeof data.lastVisitAt === 'string' ? data.lastVisitAt : undefined,
+          updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
+        };
+      });
+    }
+
+    if (siteConfigSnap) {
+      siteConfigSnap.forEach((docSnap) => {
+        const data = docSnap.data() as Partial<SiteContentConfig> | undefined;
+        if (!data || docSnap.id === 'platform_pricing') return;
+        const tenantId =
+          docSnap.id === 'main'
+            ? DEFAULT_TENANT_ID
+            : (data.photographerId || docSnap.id || '').trim();
+        if (!tenantId || tenantId === '__platform__') return;
+        const entry = ensureEntry(tenantId);
+        if (data.general?.logoIconUrl) entry.logoUrl = data.general.logoIconUrl;
+        if (data.biography?.portraitUrl) entry.portraitUrl = data.biography.portraitUrl;
+        if (data.general?.brandTagline) entry.brandTagline = data.general.brandTagline;
+      });
+    }
+  } catch (err) {
+    console.warn('Error loading platform directory showcase:', err);
+  }
+
+  return result;
 }
 
 export async function saveDownloadLogToCloud(

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   ArrowRight,
   Lock,
@@ -8,6 +8,13 @@ import {
   Send,
   LayoutDashboard,
   Check,
+  ChevronLeft,
+  ChevronRight,
+  Images,
+  Eye,
+  Heart,
+  Users,
+  Camera,
 } from 'lucide-react';
 import {
   BookingInquiry,
@@ -21,6 +28,7 @@ import {
   PLATFORM_INQUIRIES_TENANT_ID,
   getPhotographerValidityStatus,
   getTenantPublicUrl,
+  getTenantSectionUrl,
   sanitizePhotographerSlug,
 } from '../services/tenantService';
 import {
@@ -32,11 +40,421 @@ import {
   subscribeToStudioActivity,
   recordStudioProfileVisit,
   getStoredStudioActivity,
+  fetchPlatformDirectoryShowcase,
+  StudioShowcaseBundle,
 } from '../services/firestoreSync';
 import { emitCloudStatus, formatFirestoreErrorReason } from '../services/cloudFeedback';
 import { ThemedCameraIcon } from './ThemedCameraIcon';
 import heroShowcaseImg from '../assets/images/studiophoto_hero_showcase_1796144348060.jpg';
 import galleryPreviewImg from '../assets/images/studiophoto_gallery_preview_1796144348179.jpg';
+
+interface HeroSlideItem {
+  url: string;
+  title: string;
+  studioName: string;
+  studioUrl?: string;
+}
+
+const HeroPhotoReel: React.FC<{
+  slides: HeroSlideItem[];
+}> = ({ slides }) => {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+  const [brokenUrls, setBrokenUrls] = useState<Set<string>>(() => new Set());
+
+  const validSlides = useMemo(
+    () => slides.filter((s) => s.url && !brokenUrls.has(s.url)),
+    [slides, brokenUrls]
+  );
+
+  const safeIndex = validSlides.length > 0 ? activeIndex % validSlides.length : 0;
+  const activeSlide = validSlides[safeIndex] || {
+    url: heroShowcaseImg,
+    title: 'Estudio de edición y portafolios fotográficos StudioPhoto',
+    studioName: 'StudioPhoto',
+  };
+
+  useEffect(() => {
+    if (validSlides.length <= 1 || isPaused) return;
+    const timer = window.setInterval(() => {
+      setActiveIndex((prev) => (prev + 1) % validSlides.length);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, [validSlides.length, isPaused]);
+
+  const handleMarkBroken = (url: string) => {
+    setBrokenUrls((prev) => {
+      if (prev.has(url)) return prev;
+      const next = new Set(prev);
+      next.add(url);
+      return next;
+    });
+  };
+
+  return (
+    <div
+      className="group relative h-full min-h-[340px] sm:min-h-[420px] rounded-3xl overflow-hidden border border-white/15 bg-[#121316] shadow-[0_30px_90px_-30px_rgba(245,158,11,0.22)]"
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
+    >
+      {validSlides.map((slide, idx) => {
+        const isCurrent = idx === safeIndex;
+        return (
+          <img
+            key={`${slide.url}-${idx}`}
+            src={slide.url}
+            alt={isCurrent ? `${slide.title} · ${slide.studioName}` : ''}
+            referrerPolicy="no-referrer"
+            onError={() => handleMarkBroken(slide.url)}
+            className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ease-out ${
+              isCurrent ? 'opacity-100 animate-ken-burns' : 'opacity-0 pointer-events-none'
+            }`}
+            draggable={false}
+          />
+        );
+      })}
+
+      {/* Editorial Scrim */}
+      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/35 pointer-events-none" />
+
+      {/* Top Interactive Slide Segments */}
+      {validSlides.length > 1 && (
+        <div className="absolute top-4 left-4 right-4 z-10 flex items-center gap-1.5">
+          {validSlides.map((_, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => setActiveIndex(idx)}
+              aria-label={`Ver fotografía destacada ${idx + 1}`}
+              className="flex-1 py-1.5 group/bar cursor-pointer"
+            >
+              <span
+                className={`block h-0.5 w-full rounded-full transition-all duration-300 ${
+                  idx === safeIndex
+                    ? 'bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.65)]'
+                    : 'bg-white/25 group-hover/bar:bg-white/55'
+                }`}
+              />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Prev / Next Arrows */}
+      {validSlides.length > 1 && (
+        <div className="absolute inset-y-0 left-3 right-3 z-10 flex items-center justify-between pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+          <button
+            type="button"
+            onClick={() => setActiveIndex((prev) => (prev - 1 + validSlides.length) % validSlides.length)}
+            aria-label="Foto anterior"
+            className="pointer-events-auto w-9 h-9 rounded-full bg-black/65 hover:bg-black/85 border border-white/15 text-white flex items-center justify-center transition-transform hover:scale-105"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveIndex((prev) => (prev + 1) % validSlides.length)}
+            aria-label="Siguiente foto"
+            className="pointer-events-auto w-9 h-9 rounded-full bg-black/65 hover:bg-black/85 border border-white/15 text-white flex items-center justify-center transition-transform hover:scale-105"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Bottom Live Credit Strip */}
+      <div className="absolute bottom-4 left-4 right-4 z-10 flex items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-amber-400">
+            Muestra editorial en vivo
+          </p>
+          <p className="font-editorial text-xl sm:text-2xl text-white truncate">
+            {activeSlide.studioName}
+            {activeSlide.title ? (
+              <span className="text-zinc-300 font-sans text-xs font-light ml-2">
+                · {activeSlide.title}
+              </span>
+            ) : null}
+          </p>
+        </div>
+        {activeSlide.studioUrl ? (
+          <a
+            href={activeSlide.studioUrl}
+            className="px-3.5 py-2 rounded-xl bg-black/70 hover:bg-amber-500 border border-white/15 hover:border-amber-400 text-zinc-100 hover:text-black text-[11px] font-medium uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 backdrop-blur-md"
+          >
+            <span>Abrir estudio</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </a>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+const StudioShowcaseCard: React.FC<{
+  studio: PhotographerTenant;
+  showcase?: StudioShowcaseBundle;
+  staggerIndex: number;
+}> = ({ studio, showcase, staggerIndex }) => {
+  const targetUrl = getTenantPublicUrl(studio);
+  const galleriesUrl = getTenantSectionUrl(studio, 'galleries');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+  const [brokenUrls, setBrokenUrls] = useState<Set<string>>(() => new Set());
+
+  const slidePhotos = useMemo(() => {
+    const raw = showcase?.slidePhotos || [];
+    return raw.filter((item) => item.url && !brokenUrls.has(item.url));
+  }, [showcase?.slidePhotos, brokenUrls]);
+
+  const safeIndex = slidePhotos.length > 0 ? activeIndex % slidePhotos.length : 0;
+  const activePhoto = slidePhotos[safeIndex] || null;
+  const avatarUrl = showcase?.logoUrl || showcase?.portraitUrl || '';
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [studio.id]);
+
+  useEffect(() => {
+    if (slidePhotos.length <= 1 || isPaused) return;
+    let intervalId: number | undefined;
+    const initialDelay = (staggerIndex % 4) * 650;
+    const startTimer = window.setTimeout(() => {
+      intervalId = window.setInterval(() => {
+        setActiveIndex((prev) => (prev + 1) % slidePhotos.length);
+      }, 3600);
+    }, initialDelay);
+
+    return () => {
+      window.clearTimeout(startTimer);
+      if (intervalId !== undefined) window.clearInterval(intervalId);
+    };
+  }, [slidePhotos.length, isPaused, staggerIndex]);
+
+  const handleMarkBroken = (url: string) => {
+    setBrokenUrls((prev) => {
+      if (prev.has(url)) return prev;
+      const next = new Set(prev);
+      next.add(url);
+      return next;
+    });
+  };
+
+  const profileVisits = showcase?.activity.profileVisits || 0;
+  const galleryViews = showcase?.galleryViewsTotal || 0;
+  const favoritesCount = showcase?.activity.favoritesCount || 0;
+  const galleriesCount = showcase?.galleriesCount || 0;
+
+  return (
+    <article
+      className="group rounded-3xl bg-[#13151b] border border-white/12 hover:border-amber-400/55 shadow-[0_24px_60px_-28px_rgba(0,0,0,0.9)] hover:shadow-[0_28px_70px_-24px_rgba(245,158,11,0.2)] transition-all duration-300 hover:-translate-y-1.5 overflow-hidden flex flex-col justify-between"
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
+    >
+      {/* Interactive 16:10 Cinema Slideshow Stage */}
+      <div className="relative aspect-[16/10] bg-[#0b0c10] overflow-hidden">
+        {slidePhotos.length > 0 ? (
+          <>
+            {activePhoto && (
+              <img
+                src={activePhoto.url}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-35 pointer-events-none select-none transition-opacity duration-700"
+                draggable={false}
+              />
+            )}
+            {slidePhotos.map((photo, idx) => {
+              const isCurrent = idx === safeIndex;
+              return (
+                <img
+                  key={`${studio.id}-slide-${idx}`}
+                  src={photo.url}
+                  alt={isCurrent ? `${studio.brandName} · ${photo.galleryTitle}` : ''}
+                  loading={idx === 0 ? 'eager' : 'lazy'}
+                  referrerPolicy="no-referrer"
+                  onError={() => handleMarkBroken(photo.url)}
+                  className={`absolute inset-0 z-[1] w-full h-full object-contain transition-all duration-700 ease-out group-hover:scale-[1.03] ${
+                    isCurrent ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                  }`}
+                  draggable={false}
+                />
+              );
+            })}
+          </>
+        ) : (
+          <div className="absolute inset-0 bg-gradient-to-br from-[#191c24] via-[#111318] to-[#0a0b0e] flex flex-col items-center justify-center gap-2.5 text-zinc-400 p-6">
+            <div className="w-12 h-12 rounded-full border border-amber-500/30 bg-amber-500/10 flex items-center justify-center text-amber-400">
+              <Camera className="w-5 h-5" />
+            </div>
+            <p className="font-editorial text-xl text-white text-center">{studio.brandName}</p>
+            <p className="text-[11px] text-zinc-400 text-center">
+              Portafolio independiente listo para estrenar sesiones
+            </p>
+          </div>
+        )}
+
+        {/* Measured Top & Bottom Contrast Scrims */}
+        <div className="absolute inset-0 z-[2] bg-gradient-to-t from-black/95 via-black/30 to-black/55 pointer-events-none" />
+
+        {/* Clickable Top Hairline Progress Bars */}
+        {slidePhotos.length > 1 && (
+          <div className="absolute top-3 left-3.5 right-3.5 z-10 flex items-center gap-1">
+            {slidePhotos.map((_, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setActiveIndex(idx)}
+                aria-label={`Ver foto ${idx + 1} de ${studio.brandName}`}
+                className="flex-1 py-1 cursor-pointer group/seg"
+              >
+                <span
+                  className={`block h-0.5 w-full rounded-full transition-all duration-300 ${
+                    idx === safeIndex
+                      ? 'bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.7)]'
+                      : 'bg-white/25 group-hover/seg:bg-white/60'
+                  }`}
+                />
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Top Bar Meta */}
+        <div className="absolute top-6 left-4 right-4 z-[3] flex items-center justify-between gap-2 pointer-events-none">
+          <span className="text-[10px] font-mono text-amber-300/95 truncate drop-shadow">
+            studiophotomx.vercel.app/{studio.slug}
+          </span>
+          {slidePhotos.length > 1 && (
+            <span className="text-[10px] font-mono tabular-nums text-zinc-200/90 shrink-0 drop-shadow">
+              {safeIndex + 1} / {slidePhotos.length}
+            </span>
+          )}
+        </div>
+
+        {/* Manual Slide Arrows on Hover */}
+        {slidePhotos.length > 1 && (
+          <div className="absolute inset-y-0 left-2.5 right-2.5 z-10 flex items-center justify-between pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+            <button
+              type="button"
+              onClick={() =>
+                setActiveIndex((prev) => (prev - 1 + slidePhotos.length) % slidePhotos.length)
+              }
+              aria-label={`Foto anterior de ${studio.brandName}`}
+              className="pointer-events-auto w-8 h-8 rounded-full bg-black/70 hover:bg-amber-500 border border-white/15 hover:border-amber-400 text-white hover:text-black flex items-center justify-center transition-all"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveIndex((prev) => (prev + 1) % slidePhotos.length)}
+              aria-label={`Siguiente foto de ${studio.brandName}`}
+              className="pointer-events-auto w-8 h-8 rounded-full bg-black/70 hover:bg-amber-500 border border-white/15 hover:border-amber-400 text-white hover:text-black flex items-center justify-center transition-all"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Studio Identity Bottom Overlay */}
+        <a
+          href={targetUrl}
+          className="absolute bottom-3.5 left-4 right-4 z-[4] flex items-end gap-3 group/title"
+        >
+          <div className="w-11 h-11 rounded-full border border-amber-400/50 bg-[#14161c] overflow-hidden shrink-0 flex items-center justify-center shadow-lg">
+            {avatarUrl ? (
+              <img
+                src={avatarUrl}
+                alt={studio.brandName}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <ThemedCameraIcon variant="camera" size={18} className="text-amber-400" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            {activePhoto && (
+              <p className="text-[10px] text-zinc-300/90 truncate">
+                {activePhoto.category} · {activePhoto.galleryTitle}
+              </p>
+            )}
+            <h3 className="font-editorial text-2xl sm:text-[26px] text-white group-hover/title:text-amber-300 transition-colors leading-tight truncate">
+              {studio.brandName}
+            </h3>
+            <p className="text-[11px] text-zinc-300/85 truncate">
+              {studio.name}
+              {studio.location ? ` · ${studio.location}` : ''}
+            </p>
+          </div>
+        </a>
+      </div>
+
+      {/* Live Studio Activity Metrics Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 border-t border-white/10 bg-[#0e1015] divide-y sm:divide-y-0 sm:divide-x divide-white/[0.06]">
+        <div className="px-4 py-3">
+          <div className="flex items-center gap-1.5 text-zinc-400 text-[10px] mb-0.5">
+            <Users className="w-3 h-3 text-amber-400 shrink-0" />
+            <span className="truncate">Visitas perfil</span>
+          </div>
+          <p className="font-mono tabular-nums text-sm font-medium text-white">
+            {profileVisits.toLocaleString('es-MX')}
+          </p>
+        </div>
+
+        <div className="px-4 py-3">
+          <div className="flex items-center gap-1.5 text-zinc-400 text-[10px] mb-0.5">
+            <Eye className="w-3 h-3 text-sky-400 shrink-0" />
+            <span className="truncate">Vistas galerías</span>
+          </div>
+          <p className="font-mono tabular-nums text-sm font-medium text-white">
+            {galleryViews.toLocaleString('es-MX')}
+          </p>
+        </div>
+
+        <div className="px-4 py-3">
+          <div className="flex items-center gap-1.5 text-zinc-400 text-[10px] mb-0.5">
+            <Heart className="w-3 h-3 text-rose-400 shrink-0" />
+            <span className="truncate">Favoritas</span>
+          </div>
+          <p className="font-mono tabular-nums text-sm font-medium text-white">
+            {favoritesCount.toLocaleString('es-MX')}
+          </p>
+        </div>
+
+        <div className="px-4 py-3">
+          <div className="flex items-center gap-1.5 text-zinc-400 text-[10px] mb-0.5">
+            <Images className="w-3 h-3 text-emerald-400 shrink-0" />
+            <span className="truncate">Colecciones</span>
+          </div>
+          <p className="font-mono tabular-nums text-sm font-medium text-white">
+            {galleriesCount.toLocaleString('es-MX')}
+          </p>
+        </div>
+      </div>
+
+      {/* Action Footer Links */}
+      <div className="px-5 py-3.5 border-t border-white/10 bg-[#12141a] flex items-center justify-between gap-3">
+        <a
+          href={galleriesUrl}
+          className="px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/10 border border-white/10 text-[11px] text-zinc-200 hover:text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+        >
+          <Images className="w-3.5 h-3.5 text-amber-400" />
+          <span>Ver galerías</span>
+        </a>
+
+        <a
+          href={targetUrl}
+          className="text-xs font-medium uppercase tracking-wider text-amber-400 hover:text-amber-300 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+        >
+          <span>Visitar portafolio</span>
+          <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+        </a>
+      </div>
+    </article>
+  );
+};
 
 interface PlatformRootPageProps {
   photographers: PhotographerTenant[];
@@ -80,10 +498,14 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
   const [platformActivity, setPlatformActivity] = useState<StudioActivityStats>(() =>
     getStoredStudioActivity(PLATFORM_INQUIRIES_TENANT_ID)
   );
+  const [directoryShowcase, setDirectoryShowcase] = useState<Record<string, StudioShowcaseBundle>>({});
 
   useEffect(() => {
     const unsub = subscribeToStudioActivity(setPlatformActivity, PLATFORM_INQUIRIES_TENANT_ID);
     recordStudioProfileVisit(PLATFORM_INQUIRIES_TENANT_ID).catch(() => {});
+    fetchPlatformDirectoryShowcase()
+      .then((bundle) => setDirectoryShowcase(bundle))
+      .catch(() => {});
     return () => unsub();
   }, []);
 
@@ -109,6 +531,53 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
   const founderUrl = founderStudio
     ? getTenantPublicUrl(founderStudio)
     : `/${DEFAULT_TENANT_ID}`;
+
+  const directoryTotals = useMemo(() => {
+    let profileVisits = 0;
+    let galleryViews = 0;
+    let favorites = 0;
+    let collections = 0;
+    for (const studio of activeStudios) {
+      const entry = directoryShowcase[studio.id];
+      if (!entry) continue;
+      profileVisits += entry.activity.profileVisits || 0;
+      galleryViews += entry.galleryViewsTotal || 0;
+      favorites += entry.activity.favoritesCount || 0;
+      collections += entry.galleriesCount || 0;
+    }
+    return { profileVisits, galleryViews, favorites, collections };
+  }, [activeStudios, directoryShowcase]);
+
+  const heroSlides = useMemo<HeroSlideItem[]>(() => {
+    const dynamicItems: HeroSlideItem[] = [];
+    for (const studio of activeStudios) {
+      const entry = directoryShowcase[studio.id];
+      if (!entry || entry.slidePhotos.length === 0) continue;
+      const sample = entry.slidePhotos[0];
+      if (sample?.url) {
+        dynamicItems.push({
+          url: sample.url,
+          title: sample.galleryTitle,
+          studioName: studio.brandName,
+          studioUrl: getTenantPublicUrl(studio),
+        });
+      }
+      if (dynamicItems.length >= 4) break;
+    }
+    return [
+      ...dynamicItems,
+      {
+        url: heroShowcaseImg,
+        title: 'Flujo editorial de alta precisión',
+        studioName: 'StudioPhoto',
+      },
+      {
+        url: galleryPreviewImg,
+        title: 'Presentación de colecciones privadas',
+        studioName: 'StudioPhoto',
+      },
+    ];
+  }, [activeStudios, directoryShowcase]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -216,11 +685,11 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
             <a href="#que-es" className="hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0">
               Qué es
             </a>
+            <a href="#estudios" className="hover:text-amber-300 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0">
+              Estudios en vivo
+            </a>
             <a href="#planes" className="hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0">
               Planes
-            </a>
-            <a href="#estudios" className="hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0">
-              Estudios
             </a>
             <a href="#adquiere" className="hover:text-amber-400 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0">
               Adquiere tu espacio
@@ -253,86 +722,122 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
 
       <main className="flex-1">
         {/* Hero Split Section */}
-        <section className="max-w-7xl mx-auto px-4 sm:px-8 pt-12 sm:pt-18 pb-16 sm:pb-24">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
-            <div className="lg:col-span-6 flex flex-col justify-between space-y-8 py-2">
-              <div className="space-y-5">
-                <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-amber-400">
-                  StudioPhoto · studiophotomx.vercel.app/tu-estudio
-                </p>
-                <h1 className="font-editorial text-4xl sm:text-5xl lg:text-6xl text-white font-normal leading-[1.05] tracking-tight text-balance">
-                  Tu <span className="text-amber-400">Studio</span> en la nube para <span className="text-amber-400">Photo</span>grafía profesional.
-                </h1>
-                <p className="text-sm sm:text-base text-zinc-400 font-light leading-relaxed max-w-xl">
-                  <strong className="text-zinc-200 font-medium">StudioPhoto</strong> reúne tu centro de trabajo digital (<em className="text-zinc-200 not-italic">Studio</em>) y tus colecciones editoriales (<em className="text-zinc-200 not-italic">Photo</em>) en un solo espacio: enlaces directos por sección (<code className="text-amber-300">/galeria</code>, <code className="text-amber-300">/biografia</code>, <code className="text-amber-300">/contacto</code>), Google Drive con EXIF real en fracción, presentación en TV, escudo anticopia y portal privado con PIN.
-                </p>
+        <section className="relative overflow-hidden">
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(245,158,11,0.11),transparent_58%)] pointer-events-none"
+          />
+          <div className="relative max-w-7xl mx-auto px-4 sm:px-8 pt-12 sm:pt-18 pb-16 sm:pb-24">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
+              <div className="lg:col-span-6 flex flex-col justify-between space-y-8 py-2 animate-fadeRise">
+                <div className="space-y-5">
+                  <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-amber-400">
+                    StudioPhoto · studiophotomx.vercel.app/tu-estudio
+                  </p>
+                  <h1 className="font-editorial text-4xl sm:text-5xl lg:text-6xl text-white font-normal leading-[1.05] tracking-tight text-balance">
+                    Tu <span className="text-amber-400">Studio</span> en la nube para <span className="text-amber-400">Photo</span>grafía profesional.
+                  </h1>
+                  <p className="text-sm sm:text-base text-zinc-400 font-light leading-relaxed max-w-xl">
+                    <strong className="text-zinc-200 font-medium">StudioPhoto</strong> reúne tu centro de trabajo digital (<em className="text-zinc-200 not-italic">Studio</em>) y tus colecciones editoriales (<em className="text-zinc-200 not-italic">Photo</em>) en un solo espacio: enlaces directos por sección (<code className="text-amber-300">/galeria</code>, <code className="text-amber-300">/biografia</code>, <code className="text-amber-300">/contacto</code>), Google Drive con EXIF real en fracción, presentación en TV, escudo anticopia y portal privado con PIN.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 pt-2">
+                  <a
+                    href="#adquiere"
+                    className="px-6 py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-xs uppercase tracking-widest inline-flex items-center gap-2 transition-all hover:-translate-y-0.5 shadow-lg shadow-amber-500/20"
+                  >
+                    <span>Adquiere tu espacio</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </a>
+
+                  <a
+                    href="#estudios"
+                    className="px-5 py-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-amber-400/40 text-zinc-200 text-xs uppercase tracking-wider inline-flex items-center gap-2 transition-all"
+                  >
+                    <span>Explorar estudios en vivo</span>
+                    <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
+                  </a>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 pt-6 border-t border-white/10">
+                  <div>
+                    <span className="font-editorial text-3xl text-white tabular-nums block">
+                      {activeStudios.length}
+                    </span>
+                    <span className="text-[11px] text-zinc-500 uppercase tracking-wider">
+                      Estudios activos
+                    </span>
+                  </div>
+                  <div>
+                    <span className="font-editorial text-3xl text-amber-400 tabular-nums block">
+                      {(directoryTotals.profileVisits + Math.max(1, platformActivity.profileVisits)).toLocaleString('es-MX')}
+                    </span>
+                    <span className="text-[11px] text-zinc-500 uppercase tracking-wider">
+                      Visitas totales
+                    </span>
+                  </div>
+                  <div>
+                    <span className="font-editorial text-3xl text-white tabular-nums block">
+                      {directoryTotals.galleryViews.toLocaleString('es-MX')}
+                    </span>
+                    <span className="text-[11px] text-zinc-500 uppercase tracking-wider">
+                      Vistas en galerías
+                    </span>
+                  </div>
+                  <div>
+                    <span className="font-editorial text-3xl text-white block">100%</span>
+                    <span className="text-[11px] text-zinc-500 uppercase tracking-wider">
+                      Marca propia
+                    </span>
+                  </div>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-4 pt-2">
-                <a
-                  href="#adquiere"
-                  className="px-6 py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-xs uppercase tracking-widest inline-flex items-center gap-2 transition-all shadow-lg shadow-amber-500/20"
-                >
-                  <span>Adquiere tu espacio</span>
-                  <ArrowRight className="w-4 h-4" />
-                </a>
-
-                <a
-                  href={founderUrl}
-                  className="px-5 py-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 text-xs uppercase tracking-wider inline-flex items-center gap-2 transition-colors"
-                >
-                  <span>Ver ejemplo en vivo (/lenteabiertomx)</span>
-                  <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
-                </a>
-              </div>
-
-              <div className="grid grid-cols-3 gap-6 pt-6 border-t border-white/10">
-                <div>
-                  <span className="font-editorial text-3xl text-white tabular-nums block">
-                    {activeStudios.length}
-                  </span>
-                  <span className="text-[11px] text-zinc-500 uppercase tracking-wider">
-                    Estudios activos
-                  </span>
-                </div>
-                <div>
-                  <span className="font-editorial text-3xl text-amber-400 block">100%</span>
-                  <span className="text-[11px] text-zinc-500 uppercase tracking-wider">
-                    Marca independiente
-                  </span>
-                </div>
-                <div>
-                  <span className="font-editorial text-3xl text-white block">Drive</span>
-                  <span className="text-[11px] text-zinc-500 uppercase tracking-wider">
-                    Sync en 1 clic
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="lg:col-span-6">
-              <div className="h-full min-h-[300px] rounded-3xl overflow-hidden border border-white/10 bg-[#121316] shadow-2xl">
-                <img
-                  src={heroShowcaseImg}
-                  alt="Estudio de edición y portafolios fotográficos StudioPhoto"
-                  className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
+              <div className="lg:col-span-6">
+                <HeroPhotoReel slides={heroSlides} />
               </div>
             </div>
           </div>
         </section>
 
+        {/* Animated Editorial Marquee Ribbon */}
+        <div
+          className="studio-marquee-container border-y border-white/10 bg-[#090a0d] py-3.5 overflow-hidden select-none"
+          aria-hidden="true"
+        >
+          <div className="studio-marquee-track text-[11px] font-mono uppercase tracking-[0.22em] text-zinc-400">
+            {[0, 1].map((dup) => (
+              <div key={dup} className="flex items-center gap-8 pr-8 shrink-0">
+                <span className="text-amber-400">Portafolios independientes</span>
+                <span className="text-zinc-600">·</span>
+                <span>Galerías con slide de hasta 10 fotos</span>
+                <span className="text-zinc-600">·</span>
+                <span className="text-zinc-200">Google Drive con EXIF real</span>
+                <span className="text-zinc-600">·</span>
+                <span>Modo Presentación TV &amp; Cast</span>
+                <span className="text-zinc-600">·</span>
+                <span className="text-amber-400">Lightroom &amp; Capture One en 1 clic</span>
+                <span className="text-zinc-600">·</span>
+                <span>Avisos automáticos de vigencia</span>
+                <span className="text-zinc-600">·</span>
+                <span>Doble PIN alfanumérico</span>
+                <span className="text-zinc-600">·</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
         {/* Qué es / Capacidades */}
-        <section id="que-es" className="border-t border-white/5 bg-[#0f1013] py-16 sm:py-24">
+        <section id="que-es" className="bg-[#0f1013] py-16 sm:py-24">
           <div className="max-w-7xl mx-auto px-4 sm:px-8">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
               <div className="lg:col-span-5">
-                <div className="aspect-[4/3] rounded-3xl overflow-hidden border border-white/10 bg-[#121316] shadow-2xl">
+                <div className="aspect-[4/3] rounded-3xl overflow-hidden border border-white/10 bg-[#121316] shadow-2xl group">
                   <img
                     src={galleryPreviewImg}
                     alt="Impresiones editoriales y presentación de galerías StudioPhoto"
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                     referrerPolicy="no-referrer"
                   />
                 </div>
@@ -349,7 +854,7 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                  <div className="p-6 rounded-2xl bg-[#14161a] border border-white/5 space-y-2">
+                  <div className="p-6 rounded-2xl bg-[#14161a] border border-white/10 hover:border-amber-500/35 hover:-translate-y-1 transition-all duration-300 space-y-2">
                     <span className="font-editorial text-2xl text-amber-400 font-semibold block">
                       01
                     </span>
@@ -361,7 +866,7 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                     </p>
                   </div>
 
-                  <div className="p-6 rounded-2xl bg-[#14161a] border border-white/5 space-y-2">
+                  <div className="p-6 rounded-2xl bg-[#14161a] border border-white/10 hover:border-amber-500/35 hover:-translate-y-1 transition-all duration-300 space-y-2">
                     <span className="font-editorial text-2xl text-amber-400 font-semibold block">
                       02
                     </span>
@@ -373,7 +878,7 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                     </p>
                   </div>
 
-                  <div className="p-6 rounded-2xl bg-[#14161a] border border-white/5 space-y-2">
+                  <div className="p-6 rounded-2xl bg-[#14161a] border border-white/10 hover:border-amber-500/35 hover:-translate-y-1 transition-all duration-300 space-y-2">
                     <span className="font-editorial text-2xl text-amber-400 font-semibold block">
                       03
                     </span>
@@ -385,7 +890,7 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                     </p>
                   </div>
 
-                  <div className="p-6 rounded-2xl bg-[#14161a] border border-white/5 space-y-2">
+                  <div className="p-6 rounded-2xl bg-[#14161a] border border-white/10 hover:border-amber-500/35 hover:-translate-y-1 transition-all duration-300 space-y-2">
                     <span className="font-editorial text-2xl text-amber-400 font-semibold block">
                       04
                     </span>
@@ -399,6 +904,84 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                 </div>
               </div>
             </div>
+          </div>
+        </section>
+
+        {/* Estudios Activos - Escaparate Visual Destacado */}
+        <section
+          id="estudios"
+          className="relative border-y border-amber-500/20 bg-gradient-to-b from-[#07080b] via-[#0e1016] to-[#08090c] py-20 sm:py-28 overflow-hidden"
+        >
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(245,158,11,0.10),transparent_62%)] pointer-events-none"
+          />
+          <div className="relative max-w-7xl mx-auto px-4 sm:px-8 space-y-10">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-white/10 pb-6">
+              <div className="space-y-2">
+                <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-amber-400">
+                  Escaparate en vivo · Fotógrafos reales en producción
+                </p>
+                <h2 className="font-editorial text-3xl sm:text-5xl text-white font-normal text-balance">
+                  Estudios publicados en StudioPhoto
+                </h2>
+                <p className="text-xs sm:text-sm text-zinc-400 max-w-2xl font-light">
+                  Recorre el trabajo real de cada fotógrafo directamente desde aquí y comprueba la actividad viva de cada portafolio independiente.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums text-zinc-300 shrink-0">
+                <span>
+                  <strong className="text-white">{activeStudios.length}</strong> estudios
+                </span>
+                <span className="text-zinc-600" aria-hidden="true">·</span>
+                <span>
+                  <strong className="text-amber-400">
+                    {directoryTotals.profileVisits.toLocaleString('es-MX')}
+                  </strong>{' '}
+                  visitas
+                </span>
+                <span className="text-zinc-600" aria-hidden="true">·</span>
+                <span>
+                  <strong className="text-white">
+                    {directoryTotals.galleryViews.toLocaleString('es-MX')}
+                  </strong>{' '}
+                  vistas en galerías
+                </span>
+                <span className="text-zinc-600" aria-hidden="true">·</span>
+                <span>
+                  <strong className="text-white">
+                    {directoryTotals.favorites.toLocaleString('es-MX')}
+                  </strong>{' '}
+                  favoritas
+                </span>
+              </div>
+            </div>
+
+            {activeStudios.length === 0 ? (
+              <div className="p-12 rounded-3xl bg-[#121316] border border-white/10 text-center text-xs text-zinc-400">
+                Aún no hay estudios publicados en el directorio.
+              </div>
+            ) : (
+              <div
+                className={`grid grid-cols-1 gap-8 ${
+                  activeStudios.length === 1
+                    ? 'max-w-3xl mx-auto'
+                    : activeStudios.length <= 4
+                    ? 'lg:grid-cols-2'
+                    : 'md:grid-cols-2 xl:grid-cols-3'
+                }`}
+              >
+                {activeStudios.map((studio, index) => (
+                  <StudioShowcaseCard
+                    key={studio.id}
+                    studio={studio}
+                    showcase={directoryShowcase[studio.id]}
+                    staggerIndex={index}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </section>
 
@@ -462,10 +1045,10 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                 return (
                   <div
                     key={plan.id}
-                    className={`rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6 border transition-colors ${
+                    className={`rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6 border transition-all duration-300 hover:-translate-y-1 ${
                       plan.highlight
-                        ? 'bg-[#15171c] border-amber-500/45'
-                        : 'bg-[#121316] border-white/10 hover:border-white/20'
+                        ? 'bg-[#15171c] border-amber-500/45 shadow-[0_20px_50px_-24px_rgba(245,158,11,0.28)]'
+                        : 'bg-[#121316] border-white/10 hover:border-amber-500/30'
                     }`}
                   >
                     <div className="space-y-5">
@@ -541,62 +1124,6 @@ export const PlatformRootPage: React.FC<PlatformRootPageProps> = ({
                 );
               })}
             </div>
-          </div>
-        </section>
-
-        {/* Estudios Activos */}
-        <section id="estudios" className="border-t border-white/5 py-16 sm:py-20">
-          <div className="max-w-7xl mx-auto px-4 sm:px-8 space-y-8">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/5 pb-5">
-              <div>
-                <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-amber-400 mb-1.5">
-                  Directorio en vivo
-                </p>
-                <h2 className="font-editorial text-3xl sm:text-4xl text-white font-normal">
-                  Estudios publicados en StudioPhoto
-                </h2>
-              </div>
-              <span className="text-xs text-zinc-400">
-                Cada estudio cuenta con su propia ruta y portafolio independiente
-              </span>
-            </div>
-
-            {activeStudios.length === 0 ? (
-              <div className="p-10 rounded-2xl bg-[#121316] border border-white/5 text-center text-xs text-zinc-400">
-                Aún no hay estudios publicados en el directorio.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                {activeStudios.map((studio) => {
-                  const targetUrl = getTenantPublicUrl(studio);
-                  return (
-                    <a
-                      key={studio.id}
-                      href={targetUrl}
-                      className="group p-6 rounded-2xl bg-[#121316] border border-white/10 hover:border-amber-500/40 transition-all flex flex-col justify-between gap-5"
-                    >
-                      <div className="space-y-2">
-                        <p className="text-[11px] font-mono text-amber-400 truncate">
-                          studiophotomx.vercel.app/{studio.slug}
-                        </p>
-                        <h3 className="font-editorial text-2xl text-white group-hover:text-amber-300 transition-colors">
-                          {studio.brandName}
-                        </h3>
-                        <p className="text-xs text-zinc-400">
-                          {studio.name}
-                          {studio.location ? ` · ${studio.location}` : ''}
-                        </p>
-                      </div>
-
-                      <div className="pt-4 border-t border-white/5 flex items-center justify-between text-xs text-zinc-300 group-hover:text-amber-300">
-                        <span className="uppercase tracking-wider">Visitar portafolio</span>
-                        <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                      </div>
-                    </a>
-                  );
-                })}
-              </div>
-            )}
           </div>
         </section>
 
