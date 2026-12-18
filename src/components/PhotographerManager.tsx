@@ -33,6 +33,7 @@ import {
   getPhotographerValidityStatus,
   getTenantPublicUrl,
   sanitizePhotographerSlug,
+  saveStoredPhotographers,
 } from '../services/tenantService';
 import {
   savePhotographerToCloud,
@@ -315,6 +316,16 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
         portraitUrl: optPortrait,
       });
 
+      const nextList = existing
+        ? photographers.map((p) => (p.id === record.id ? record : p))
+        : [...photographers, record];
+      saveStoredPhotographers(nextList);
+      try {
+        window.dispatchEvent(
+          new CustomEvent('studiophoto:photographers-updated', { detail: nextList })
+        );
+      } catch {}
+
       emitCloudStatus({
         type: 'success',
         title: editingId ? 'Espacio actualizado' : 'Nuevo espacio de fotógrafo creado',
@@ -335,10 +346,20 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
 
   const handleToggleActive = async (p: PhotographerTenant) => {
     try {
-      await savePhotographerToCloud({
+      const updatedRecord: PhotographerTenant = {
         ...p,
         active: p.active === false ? true : false,
-      });
+      };
+      await savePhotographerToCloud(updatedRecord);
+      const nextList = photographers.map((item) =>
+        item.id === updatedRecord.id ? updatedRecord : item
+      );
+      saveStoredPhotographers(nextList);
+      try {
+        window.dispatchEvent(
+          new CustomEvent('studiophoto:photographers-updated', { detail: nextList })
+        );
+      } catch {}
       emitCloudStatus({
         type: 'success',
         title: p.active === false ? 'Portafolio activado' : 'Portafolio pausado',
@@ -360,12 +381,22 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
       const baseDate = currentEnd && currentEnd > today ? currentEnd : today;
       const nextEnd = addDaysToIso(baseDate, 30);
 
-      await savePhotographerToCloud({
+      const updatedRecord: PhotographerTenant = {
         ...p,
         active: true,
         validFrom: p.validFrom || today,
         validUntil: nextEnd,
-      });
+      };
+      await savePhotographerToCloud(updatedRecord);
+      const nextList = photographers.map((item) =>
+        item.id === updatedRecord.id ? updatedRecord : item
+      );
+      saveStoredPhotographers(nextList);
+      try {
+        window.dispatchEvent(
+          new CustomEvent('studiophoto:photographers-updated', { detail: nextList })
+        );
+      } catch {}
       emitCloudStatus({
         type: 'success',
         title: 'Vigencia extendida +30 días',
@@ -385,6 +416,13 @@ export const PhotographerManager: React.FC<PhotographerManagerProps> = ({
     setIsDeleting(true);
     try {
       await deletePhotographerFromCloud(deleteTarget.id);
+      const nextList = photographers.filter((item) => item.id !== deleteTarget.id);
+      saveStoredPhotographers(nextList);
+      try {
+        window.dispatchEvent(
+          new CustomEvent('studiophoto:photographers-updated', { detail: nextList })
+        );
+      } catch {}
       emitCloudStatus({
         type: 'success',
         title: 'Registro eliminado',

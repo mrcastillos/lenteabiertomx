@@ -30,7 +30,7 @@ export const db = dbInstance;
 async function testConnection() {
   if (!db) return;
   try {
-    await getDocFromServer(doc(db, 'siteConfig', 'main'));
+    await getDocFromServer(doc(db, 'photographers', 'lenteabiertomx'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
       console.error('Please check your Firebase configuration.');

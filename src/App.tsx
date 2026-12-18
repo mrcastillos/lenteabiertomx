@@ -57,6 +57,7 @@ import {
   emitCloudStatus,
   formatFirestoreErrorReason,
   isFirestorePermissionAuthMissing,
+  isQuotaExceededError,
 } from './services/cloudFeedback';
 import {
   getCurrentUser,
@@ -78,6 +79,7 @@ import {
   subscribeToUsers,
   subscribeToFavoriteLogs,
   subscribeToPhotographers,
+  fetchPhotographerBySlugFromCloud,
   subscribeToPlatformPricing,
   savePlatformPricingToCloud,
   getStoredStudioActivity,
@@ -90,6 +92,7 @@ import {
   DEFAULT_TENANT_ID,
   getPhotographerValidityStatus,
   getStoredPhotographers,
+  saveStoredPhotographers,
   getTenantPublicUrl,
   getTenantSectionPath,
   getTenantSectionUrl,
@@ -128,6 +131,7 @@ export default function App() {
 
   const [photographers, setPhotographers] = useState<PhotographerTenant[]>(INITIAL_BOOT.list);
   const [photographersSyncedFromCloud, setPhotographersSyncedFromCloud] = useState<boolean>(false);
+  const [photographersSyncError, setPhotographersSyncError] = useState<'quota' | 'offline' | 'generic' | null>(null);
   const [tenantResolution, setTenantResolution] = useState(INITIAL_BOOT.resolution);
   const activeTenant: PhotographerTenant =
     tenantResolution.tenant || DEFAULT_PRIMARY_PHOTOGRAPHER;
@@ -210,16 +214,73 @@ export default function App() {
     window.addEventListener('popstate', handlePopState);
     const detachShutterListener = attachGlobalShutterClickListener();
 
-    const unsubPhotographers = subscribeToPhotographers((cloudList) => {
-      setPhotographers(cloudList);
+    const handleLocalPhotographersEvent = (evt: Event) => {
+      const detail = (evt as CustomEvent<PhotographerTenant[]>).detail;
+      if (Array.isArray(detail) && detail.length > 0) {
+        setPhotographers(detail);
+        setPhotographersSyncedFromCloud(true);
+      }
+    };
+    window.addEventListener('studiophoto:photographers-updated', handleLocalPhotographersEvent);
+
+    const safetyTimeoutId = window.setTimeout(() => {
       setPhotographersSyncedFromCloud(true);
-    });
+    }, 7000);
+
+    // Fast 1-read single-doc fallback when opening a direct studio URL not yet in localStorage
+    if (INITIAL_BOOT.resolution.notFound && INITIAL_BOOT.resolution.requestedSlug) {
+      fetchPhotographerBySlugFromCloud(INITIAL_BOOT.resolution.requestedSlug)
+        .then((foundStudio) => {
+          if (!foundStudio) return;
+          setPhotographers((prev) => {
+            if (prev.some((p) => p.id === foundStudio.id || p.slug.toLowerCase() === foundStudio.slug.toLowerCase())) {
+              return prev;
+            }
+            const next = [...prev, foundStudio];
+            saveStoredPhotographers(next);
+            return next;
+          });
+          setPhotographersSyncError(null);
+          setPhotographersSyncedFromCloud(true);
+        })
+        .catch((err) => {
+          if (isQuotaExceededError(err)) {
+            setPhotographersSyncError('quota');
+          }
+          setPhotographersSyncedFromCloud(true);
+        });
+    }
+
+    const unsubPhotographers = subscribeToPhotographers(
+      (cloudList) => {
+        setPhotographers(cloudList);
+        setPhotographersSyncError(null);
+        setPhotographersSyncedFromCloud(true);
+      },
+      (err) => {
+        const isQuota = isQuotaExceededError(err);
+        const msg = String(err?.message || '').toLowerCase();
+        const isOffline = msg.includes('offline') || msg.includes('unavailable');
+        setPhotographersSyncError(isQuota ? 'quota' : isOffline ? 'offline' : 'generic');
+        setPhotographersSyncedFromCloud(true);
+        if (isQuota) {
+          emitCloudStatus({
+            type: 'error',
+            title: 'Límite diario de Firestore alcanzado',
+            message: formatFirestoreErrorReason(err),
+            durationMs: 12000,
+          });
+        }
+      }
+    );
 
     const unsubFirebaseAuth = subscribeToFirebaseAuth((fbUser) => {
       setFirebaseUid(fbUser?.uid || null);
     });
 
     return () => {
+      window.clearTimeout(safetyTimeoutId);
+      window.removeEventListener('studiophoto:photographers-updated', handleLocalPhotographersEvent);
       detachShutterListener();
       window.removeEventListener('popstate', handlePopState);
       unsubPhotographers();
@@ -282,22 +343,6 @@ export default function App() {
       activeTenant
     );
 
-    const unsubUsers = firebaseUid
-      ? subscribeToUsers((cloudUsers) => {
-          if (cloudUsers) {
-            saveStoredUsers(cloudUsers, activeTenantId);
-            const fresh = getCurrentUser();
-            if (fresh) setUser(fresh);
-          }
-        }, activeTenantId)
-      : () => {};
-
-    const unsubFavoriteLogs = firebaseUid
-      ? subscribeToFavoriteLogs((cloudFavLogs) => {
-          setFavoriteLogs(cloudFavLogs);
-        }, activeTenantId)
-      : () => {};
-
     const unsubStudioActivity = subscribeToStudioActivity((stats) => {
       setStudioActivity(stats);
     }, activeTenantId);
@@ -311,9 +356,41 @@ export default function App() {
     return () => {
       unsubGalleries();
       unsubContent();
+      unsubStudioActivity();
+    };
+  }, [
+    activeTenantId,
+    tenantResolution.isPlatformRoot,
+    tenantResolution.isManualPage,
+    tenantResolution.notFound,
+  ]);
+
+  // Subscribe to auth-gated tenant logs/users separately so auth resolution never restarts gallery reads
+  useEffect(() => {
+    if (
+      !firebaseUid ||
+      tenantResolution.isPlatformRoot ||
+      tenantResolution.isManualPage ||
+      tenantResolution.notFound
+    ) {
+      return;
+    }
+
+    const unsubUsers = subscribeToUsers((cloudUsers) => {
+      if (cloudUsers) {
+        saveStoredUsers(cloudUsers, activeTenantId);
+        const fresh = getCurrentUser();
+        if (fresh) setUser(fresh);
+      }
+    }, activeTenantId);
+
+    const unsubFavoriteLogs = subscribeToFavoriteLogs((cloudFavLogs) => {
+      setFavoriteLogs(cloudFavLogs);
+    }, activeTenantId);
+
+    return () => {
       unsubUsers();
       unsubFavoriteLogs();
-      unsubStudioActivity();
     };
   }, [
     activeTenantId,
@@ -974,25 +1051,47 @@ export default function App() {
   }
 
   if (photographersSyncedFromCloud && tenantResolution.notFound && !isSuperAdmin) {
+    const isQuotaBlock = photographersSyncError === 'quota';
     return (
       <div className="min-h-screen bg-[#0c0d0e] text-zinc-200 flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-[#121316] border border-white/10 rounded-3xl p-8 text-center space-y-5 shadow-2xl">
           <div className="w-14 h-14 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto text-xl">
-            📷
+            {isQuotaBlock ? '⏳' : '📷'}
           </div>
           <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-amber-400">
-            StudioPhoto · Ruta no registrada
+            {isQuotaBlock ? 'StudioPhoto · Límite temporal de consultas' : 'StudioPhoto · Ruta no registrada'}
           </p>
           <h1 className="font-editorial text-3xl text-white">
-            Portafolio no encontrado
+            {isQuotaBlock ? 'Estudio temporalmente ocupado' : 'Portafolio no encontrado'}
           </h1>
           <p className="text-xs text-zinc-400 leading-relaxed">
-            La dirección <code className="text-amber-300 font-mono">/{tenantResolution.requestedSlug}</code> no corresponde a ningún estudio activo en esta plataforma.
+            {isQuotaBlock ? (
+              <>
+                No pudimos verificar la ruta <code className="text-amber-300 font-mono">/{tenantResolution.requestedSlug}</code> porque la base de datos alcanzó su cuota diaria gratuita de lecturas en Firestore (se restablece automáticamente a la medianoche hora del Pacífico).
+              </>
+            ) : (
+              <>
+                La dirección <code className="text-amber-300 font-mono">/{tenantResolution.requestedSlug}</code> no corresponde a ningún estudio activo en esta plataforma.
+              </>
+            )}
           </p>
           <div className="flex flex-col gap-2.5 pt-2">
+            {isQuotaBlock && (
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-xs uppercase tracking-wider transition-all"
+              >
+                Reintentar Carga
+              </button>
+            )}
             <a
               href="/"
-              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-xs uppercase tracking-wider transition-all"
+              className={`w-full py-3 rounded-xl font-semibold text-xs uppercase tracking-wider transition-all ${
+                isQuotaBlock
+                  ? 'bg-white/5 hover:bg-white/10 text-zinc-200 border border-white/10'
+                  : 'bg-amber-500 hover:bg-amber-400 text-black'
+              }`}
             >
               Ir al Inicio de StudioPhoto
             </a>

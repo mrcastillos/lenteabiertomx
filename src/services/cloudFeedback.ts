@@ -66,6 +66,21 @@ export function isFirestorePermissionAuthMissing(err: unknown): boolean {
   return !parsed?.authInfo?.userId;
 }
 
+export function isQuotaExceededError(err: unknown): boolean {
+  const raw =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'string'
+      ? err
+      : String(err || '');
+  const lower = raw.toLowerCase();
+  return (
+    lower.includes('resource_exhausted') ||
+    lower.includes('resource-exhausted') ||
+    lower.includes('quota')
+  );
+}
+
 export function formatFirestoreErrorReason(err: unknown): string {
   const raw =
     err instanceof Error
@@ -75,8 +90,8 @@ export function formatFirestoreErrorReason(err: unknown): string {
       : String(err || 'Error desconocido');
 
   const lower = raw.toLowerCase();
-  if (lower.includes('resource_exhausted') || lower.includes('quota')) {
-    return 'Se alcanzó el límite de cuota gratuita diaria de Firestore. Intenta de nuevo cuando se restablezca o revisa tu plan en Firebase.';
+  if (isQuotaExceededError(err)) {
+    return 'Se alcanzó el límite de cuota gratuita diaria de Firestore (50,000 unidades de lectura/día). Se restablece automáticamente a la medianoche hora del Pacífico (~02:00 AM CDMX).';
   }
   if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network')) {
     return 'Sin conexión o Firestore temporalmente inaccesible.';

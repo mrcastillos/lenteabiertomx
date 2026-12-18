@@ -378,6 +378,9 @@ const StudioShowcaseCard: React.FC<{
             {activePhoto && (
               <p className="text-[10px] text-zinc-300/90 truncate">
                 {activePhoto.category} · {activePhoto.galleryTitle}
+                {activePhoto.highlightTag ? (
+                  <span className="text-amber-300"> · {activePhoto.highlightTag}</span>
+                ) : null}
               </p>
             )}
             <h3 className="font-editorial text-2xl sm:text-[26px] text-white group-hover/title:text-amber-300 transition-colors leading-tight truncate">

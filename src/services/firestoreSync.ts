@@ -124,7 +124,7 @@ export function subscribeToPhotographers(
     return () => {};
   }
 
-  const collRef = collection(db, 'photographers');
+  const collRef = query(collection(db, 'photographers'), limit(100));
   return onSnapshot(
     collRef,
     async (snapshot) => {
@@ -188,6 +188,34 @@ export function subscribeToPhotographers(
       if (onError) onError(error);
     }
   );
+}
+
+export async function fetchPhotographerBySlugFromCloud(
+  slug: string
+): Promise<PhotographerTenant | null> {
+  if (!db) return null;
+  const clean = (slug || '').trim().toLowerCase();
+  if (!clean) return null;
+
+  const directSnap = await getDoc(doc(db, 'photographers', clean));
+  if (directSnap.exists()) {
+    const data = directSnap.data() as PhotographerTenant;
+    if (data?.id && data?.slug) {
+      return data;
+    }
+  }
+
+  const bySlugSnap = await getDocs(
+    query(collection(db, 'photographers'), where('slug', '==', clean), limit(1))
+  );
+  if (!bySlugSnap.empty) {
+    const data = bySlugSnap.docs[0].data() as PhotographerTenant;
+    if (data?.id && data?.slug) {
+      return data;
+    }
+  }
+
+  return null;
 }
 
 export async function savePhotographerToCloud(
@@ -337,8 +365,8 @@ export function subscribeToGalleries(
   const collRef = collection(db, 'galleries');
   const galleriesQuery =
     tenantId === DEFAULT_TENANT_ID
-      ? collRef
-      : query(collRef, where('photographerId', '==', tenantId));
+      ? query(collRef, limit(100))
+      : query(collRef, where('photographerId', '==', tenantId), limit(100));
 
   const unsubscribe = onSnapshot(
     galleriesQuery,
@@ -959,7 +987,12 @@ export async function recordStudioProfileVisit(
 
 export interface StudioShowcaseBundle {
   studioId: string;
-  slidePhotos: { url: string; galleryTitle: string; category: string }[];
+  slidePhotos: {
+    url: string;
+    galleryTitle: string;
+    category: string;
+    highlightTag?: 'Más descargada' | 'Favorita';
+  }[];
   galleriesCount: number;
   totalPhotosCount: number;
   galleryViewsTotal: number;
@@ -969,9 +1002,30 @@ export interface StudioShowcaseBundle {
   brandTagline?: string;
 }
 
-export async function fetchPlatformDirectoryShowcase(): Promise<Record<string, StudioShowcaseBundle>> {
+const SHOWCASE_CACHE_KEY = 'studiophoto_directory_showcase_v1';
+const SHOWCASE_CACHE_TTL_MS = 20 * 60 * 1000;
+
+export async function fetchPlatformDirectoryShowcase(
+  options?: { forceRefresh?: boolean }
+): Promise<Record<string, StudioShowcaseBundle>> {
+  let cachedPayload: { timestamp: number; data: Record<string, StudioShowcaseBundle> } | null = null;
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(SHOWCASE_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.timestamp === 'number' && parsed.data && typeof parsed.data === 'object') {
+          cachedPayload = parsed;
+          if (!options?.forceRefresh && Date.now() - parsed.timestamp < SHOWCASE_CACHE_TTL_MS) {
+            return parsed.data;
+          }
+        }
+      }
+    } catch {}
+  }
+
   const result: Record<string, StudioShowcaseBundle> = {};
-  if (!db) return result;
+  if (!db) return cachedPayload?.data || result;
 
   const ensureEntry = (studioId: string): StudioShowcaseBundle => {
     const clean = (studioId || DEFAULT_TENANT_ID).trim() || DEFAULT_TENANT_ID;
@@ -995,18 +1049,23 @@ export async function fetchPlatformDirectoryShowcase(): Promise<Record<string, S
 
   try {
     const [galleriesSnap, activitySnap, siteConfigSnap] = await Promise.all([
-      getDocs(query(collection(db, 'galleries'), limit(180))).catch(() => null),
-      getDocs(query(collection(db, 'studioActivity'), limit(120))).catch(() => null),
-      getDocs(query(collection(db, 'siteConfig'), limit(120))).catch(() => null),
+      getDocs(query(collection(db, 'galleries'), limit(60))).catch(() => null),
+      getDocs(query(collection(db, 'studioActivity'), limit(60))).catch(() => null),
+      getDocs(query(collection(db, 'siteConfig'), limit(60))).catch(() => null),
     ]);
 
-    const perStudioPhotoPool = new Map<
+    if (!galleriesSnap && !activitySnap && !siteConfigSnap && cachedPayload?.data) {
+      return cachedPayload.data;
+    }
+
+    const publicGalleriesById = new Map<string, Gallery>();
+    const perStudioPublicPool = new Map<
       string,
       { url: string; galleryTitle: string; category: string }[]
     >();
-    const perStudioSeenUrls = new Map<string, Set<string>>();
+    const perStudioSeenPoolUrls = new Map<string, Set<string>>();
 
-    const pushPhotoForStudio = (
+    const pushPublicPoolPhoto = (
       studioId: string,
       url: string | undefined,
       galleryTitle: string,
@@ -1014,17 +1073,17 @@ export async function fetchPlatformDirectoryShowcase(): Promise<Record<string, S
     ) => {
       const clean = (url || '').trim();
       if (!clean) return;
-      let seen = perStudioSeenUrls.get(studioId);
+      let seen = perStudioSeenPoolUrls.get(studioId);
       if (!seen) {
         seen = new Set<string>();
-        perStudioSeenUrls.set(studioId, seen);
+        perStudioSeenPoolUrls.set(studioId, seen);
       }
       if (seen.has(clean)) return;
       seen.add(clean);
-      let arr = perStudioPhotoPool.get(studioId);
+      let arr = perStudioPublicPool.get(studioId);
       if (!arr) {
         arr = [];
-        perStudioPhotoPool.set(studioId, arr);
+        perStudioPublicPool.set(studioId, arr);
       }
       arr.push({ url: clean, galleryTitle, category });
     };
@@ -1036,23 +1095,23 @@ export async function fetchPlatformDirectoryShowcase(): Promise<Record<string, S
         const tenantId = (g.photographerId || DEFAULT_TENANT_ID).trim() || DEFAULT_TENANT_ID;
         const entry = ensureEntry(tenantId);
 
+        // Keep views metric consistent without ever exposing private photos or metadata
         const visibility = g.isPrivate ? g.privateVisibility || 'slide' : 'slide';
-        if (visibility === 'hidden') return;
+        if (visibility !== 'hidden') {
+          entry.galleryViewsTotal += Math.max(0, Number(g.viewsCount) || 0);
+        }
 
-        entry.galleriesCount += 1;
-        entry.galleryViewsTotal += Math.max(0, Number(g.viewsCount) || 0);
-        entry.totalPhotosCount += Array.isArray(g.photos) ? g.photos.length : 0;
-
-        if (g.isPrivate && visibility === 'blurred') {
+        // Strictly omit private galleries from public showcase slides and titles
+        if (g.isPrivate) {
           return;
         }
 
+        publicGalleriesById.set(g.id, g);
+        entry.galleriesCount += 1;
+        entry.totalPhotosCount += Array.isArray(g.photos) ? g.photos.length : 0;
+
         const galleryLabel = g.title || 'Colección';
         const categoryLabel = g.category || 'Portafolio';
-
-        if (g.coverPhotoUrl) {
-          pushPhotoForStudio(tenantId, g.coverPhotoUrl, galleryLabel, categoryLabel);
-        }
 
         if (Array.isArray(g.photos)) {
           let takenFromGallery = 0;
@@ -1061,28 +1120,90 @@ export async function fetchPlatformDirectoryShowcase(): Promise<Record<string, S
             const candidates = getMediaThumbnailCandidates(photo, 900);
             const bestUrl = candidates[0] || photo.thumbnailUrl || photo.url;
             if (bestUrl) {
-              pushPhotoForStudio(tenantId, bestUrl, galleryLabel, categoryLabel);
+              pushPublicPoolPhoto(tenantId, bestUrl, galleryLabel, categoryLabel);
               takenFromGallery += 1;
             }
-            if (takenFromGallery >= 4) break;
+            if (takenFromGallery >= 6) break;
           }
+        }
+
+        if (g.coverPhotoUrl) {
+          pushPublicPoolPhoto(tenantId, g.coverPhotoUrl, galleryLabel, categoryLabel);
         }
       });
     }
 
-    perStudioPhotoPool.forEach((pool, tenantId) => {
-      const entry = ensureEntry(tenantId);
-      if (pool.length <= 10) {
-        entry.slidePhotos = pool;
-      } else {
-        const shuffled = [...pool];
-        for (let i = shuffled.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    const perStudioPriorityMap = new Map<
+      string,
+      Map<
+        string,
+        {
+          url: string;
+          galleryTitle: string;
+          category: string;
+          score: number;
+          highlightTag: 'Más descargada' | 'Favorita';
+          timestampMs: number;
         }
-        entry.slidePhotos = shuffled.slice(0, 10);
+      >
+    >();
+
+    const registerPriorityHighlight = (
+      studioId: string,
+      rawItem: Partial<PulseHighlightEntry> | undefined,
+      kind: 'download' | 'favorite'
+    ) => {
+      if (!rawItem?.galleryId || !rawItem?.photoId) return;
+      if (rawItem.photoId.startsWith('zip-')) return;
+
+      // CRITICAL: Only allow highlights belonging to non-private (public) galleries
+      const publicGallery = publicGalleriesById.get(rawItem.galleryId);
+      if (!publicGallery) return;
+      if ((publicGallery.photographerId || DEFAULT_TENANT_ID).trim() !== studioId) return;
+
+      const matchedPhoto = Array.isArray(publicGallery.photos)
+        ? publicGallery.photos.find((p) => p.id === rawItem.photoId)
+        : undefined;
+      if (matchedPhoto && isVideoMedia(matchedPhoto)) return;
+
+      const resolvedUrl = matchedPhoto
+        ? getMediaThumbnailCandidates(matchedPhoto, 900)[0] ||
+          matchedPhoto.thumbnailUrl ||
+          matchedPhoto.url
+        : sanitizePulseHttpUrl(rawItem.thumbnailUrl);
+
+      const cleanUrl = (resolvedUrl || '').trim();
+      if (!cleanUrl) return;
+
+      let studioScores = perStudioPriorityMap.get(studioId);
+      if (!studioScores) {
+        studioScores = new Map();
+        perStudioPriorityMap.set(studioId, studioScores);
       }
-    });
+
+      const existing = studioScores.get(cleanUrl);
+      const pts = kind === 'download' ? 3 : 2;
+      const tsMs = Date.parse(rawItem.timestamp || '') || 0;
+
+      if (existing) {
+        existing.score += pts;
+        if (kind === 'download') {
+          existing.highlightTag = 'Más descargada';
+        }
+        if (tsMs > existing.timestampMs) {
+          existing.timestampMs = tsMs;
+        }
+      } else {
+        studioScores.set(cleanUrl, {
+          url: cleanUrl,
+          galleryTitle: publicGallery.title || rawItem.galleryTitle || 'Colección',
+          category: publicGallery.category || 'Portafolio',
+          score: pts,
+          highlightTag: kind === 'download' ? 'Más descargada' : 'Favorita',
+          timestampMs: tsMs,
+        });
+      }
+    };
 
     if (activitySnap) {
       activitySnap.forEach((docSnap) => {
@@ -1098,8 +1219,69 @@ export async function fetchPlatformDirectoryShowcase(): Promise<Record<string, S
           lastVisitAt: typeof data.lastVisitAt === 'string' ? data.lastVisitAt : undefined,
           updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
         };
+
+        if (Array.isArray(data.recentDownloads)) {
+          for (const dlItem of data.recentDownloads) {
+            registerPriorityHighlight(tenantId, dlItem, 'download');
+          }
+        }
+        if (Array.isArray(data.recentFavorites)) {
+          for (const favItem of data.recentFavorites) {
+            registerPriorityHighlight(tenantId, favItem, 'favorite');
+          }
+        }
       });
     }
+
+    // Build final slides per studio: Priority (most downloaded & favorited public photos) -> Random public fallback (max 10)
+    const allStudioIds = new Set<string>([
+      ...perStudioPublicPool.keys(),
+      ...perStudioPriorityMap.keys(),
+    ]);
+
+    allStudioIds.forEach((studioId) => {
+      const entry = ensureEntry(studioId);
+      const picked: StudioShowcaseBundle['slidePhotos'] = [];
+      const pickedUrls = new Set<string>();
+
+      const priorityEntries = Array.from(perStudioPriorityMap.get(studioId)?.values() || []).sort(
+        (a, b) => (b.score !== a.score ? b.score - a.score : b.timestampMs - a.timestampMs)
+      );
+
+      for (const item of priorityEntries) {
+        if (picked.length >= 10) break;
+        if (pickedUrls.has(item.url)) continue;
+        pickedUrls.add(item.url);
+        picked.push({
+          url: item.url,
+          galleryTitle: item.galleryTitle,
+          category: item.category,
+          highlightTag: item.highlightTag,
+        });
+      }
+
+      if (picked.length < 10) {
+        const remainingPool = (perStudioPublicPool.get(studioId) || []).filter(
+          (item) => !pickedUrls.has(item.url)
+        );
+        for (let i = remainingPool.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [remainingPool[i], remainingPool[j]] = [remainingPool[j], remainingPool[i]];
+        }
+        for (const item of remainingPool) {
+          if (picked.length >= 10) break;
+          if (pickedUrls.has(item.url)) continue;
+          pickedUrls.add(item.url);
+          picked.push({
+            url: item.url,
+            galleryTitle: item.galleryTitle,
+            category: item.category,
+          });
+        }
+      }
+
+      entry.slidePhotos = picked;
+    });
 
     if (siteConfigSnap) {
       siteConfigSnap.forEach((docSnap) => {
@@ -1116,8 +1298,19 @@ export async function fetchPlatformDirectoryShowcase(): Promise<Record<string, S
         if (data.general?.brandTagline) entry.brandTagline = data.general.brandTagline;
       });
     }
+    if (typeof window !== 'undefined' && Object.keys(result).length > 0) {
+      try {
+        localStorage.setItem(
+          SHOWCASE_CACHE_KEY,
+          JSON.stringify({ timestamp: Date.now(), data: result })
+        );
+      } catch {}
+    }
   } catch (err) {
     console.warn('Error loading platform directory showcase:', err);
+    if (cachedPayload?.data) {
+      return cachedPayload.data;
+    }
   }
 
   return result;
@@ -1160,8 +1353,8 @@ export function subscribeToDownloadLogs(
   if (!db) return () => {};
   const dlQuery =
     tenantId === DEFAULT_TENANT_ID
-      ? collection(db, 'downloadLogs')
-      : query(collection(db, 'downloadLogs'), where('photographerId', '==', tenantId));
+      ? query(collection(db, 'downloadLogs'), limit(300))
+      : query(collection(db, 'downloadLogs'), where('photographerId', '==', tenantId), limit(300));
   return onSnapshot(
     dlQuery,
     (snapshot) => {
@@ -1247,8 +1440,8 @@ export function subscribeToFavoriteLogs(
   if (!db) return () => {};
   const favQuery =
     tenantId === DEFAULT_TENANT_ID
-      ? collection(db, 'favoriteLogs')
-      : query(collection(db, 'favoriteLogs'), where('photographerId', '==', tenantId));
+      ? query(collection(db, 'favoriteLogs'), limit(500))
+      : query(collection(db, 'favoriteLogs'), where('photographerId', '==', tenantId), limit(500));
   return onSnapshot(
     favQuery,
     (snapshot) => {
@@ -1312,8 +1505,8 @@ export function subscribeToInquiries(
   if (!db) return () => {};
   const inqQuery =
     tenantId === DEFAULT_TENANT_ID
-      ? collection(db, 'inquiries')
-      : query(collection(db, 'inquiries'), where('photographerId', '==', tenantId));
+      ? query(collection(db, 'inquiries'), limit(150))
+      : query(collection(db, 'inquiries'), where('photographerId', '==', tenantId), limit(150));
   return onSnapshot(
     inqQuery,
     (snapshot) => {
@@ -1410,8 +1603,8 @@ export function subscribeToUsers(
   const collRef = collection(db, 'users');
   const usersQuery =
     tenantId === DEFAULT_TENANT_ID
-      ? collRef
-      : query(collRef, where('photographerId', '==', tenantId));
+      ? query(collRef, limit(150))
+      : query(collRef, where('photographerId', '==', tenantId), limit(150));
   return onSnapshot(
     usersQuery,
     async (snapshot) => {
@@ -1500,7 +1693,7 @@ export async function getDatabaseStatsFromCloud(): Promise<{
 
   for (const name of names) {
     try {
-      const snap = await getDocs(collection(db, name));
+      const snap = await getDocs(query(collection(db, name), limit(200)));
       let colBytes = 0;
       snap.forEach((d) => {
         const json = JSON.stringify(d.data());
