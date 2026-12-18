@@ -549,6 +549,11 @@ export const DatabaseUsageBoard: React.FC<DatabaseUsageBoardProps> = ({
           {generatedLabel && (
             <span className="text-[10px] font-mono text-zinc-400 mr-1">
               Caché: {generatedLabel} · {stats?.docsReadCount || 0} lecturas
+              {stats?.syncedStudiosCount && stats.syncedStudiosCount > 0 ? (
+                <span className="text-emerald-400 ml-1.5">
+                  · Totales sincronizados en portada ({stats.syncedStudiosCount})
+                </span>
+              ) : null}
             </span>
           )}
           <button
@@ -993,6 +998,8 @@ export const DatabaseUsageBoard: React.FC<DatabaseUsageBoardProps> = ({
                       <th className="py-2 px-3">Categoría</th>
                       <th className="py-2 px-3 text-right">Fotos</th>
                       <th className="py-2 px-3 text-right">Vistas</th>
+                      <th className="py-2 px-3 text-right">Favoritos</th>
+                      <th className="py-2 px-3 text-right">Descargas</th>
                       <th className="py-2 pl-3 text-right">Acceso</th>
                     </tr>
                   </thead>
@@ -1003,6 +1010,8 @@ export const DatabaseUsageBoard: React.FC<DatabaseUsageBoardProps> = ({
                         <td className="py-2.5 px-3 text-zinc-400">{g.category}</td>
                         <td className="py-2.5 px-3 text-right font-mono tabular-nums">{g.photosCount}</td>
                         <td className="py-2.5 px-3 text-right font-mono text-amber-300 tabular-nums">{g.viewsCount}</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-rose-300 tabular-nums">{g.favoritesCount}</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-emerald-300 tabular-nums">{g.downloadsCount}</td>
                         <td className="py-2.5 pl-3 text-right font-mono text-[10px] uppercase">
                           {g.isPrivate ? (
                             <span className="text-rose-300">Privada</span>

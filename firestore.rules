@@ -523,14 +523,19 @@ service cloud.firestore {
       allow get: if isValidId(photographerId);
       allow create: if isValidId(photographerId) &&
         isValidStudioActivity(request.resource.data, photographerId) &&
-        isValidInitialPulseField(request.resource.data, 'profileVisits') &&
-        isValidInitialPulseField(request.resource.data, 'inquiriesCount') &&
-        isValidInitialPulseField(request.resource.data, 'downloadsCount') &&
-        isValidInitialPulseField(request.resource.data, 'favoritesCount') &&
         (
           photographerId == '__platform__' ||
           photographerId == 'lenteabiertomx' ||
           exists(/databases/$(database)/documents/photographers/$(photographerId))
+        ) &&
+        (
+          isTenantOrSuperAdmin(photographerId) ||
+          (
+            isValidInitialPulseField(request.resource.data, 'profileVisits') &&
+            isValidInitialPulseField(request.resource.data, 'inquiriesCount') &&
+            isValidInitialPulseField(request.resource.data, 'downloadsCount') &&
+            isValidInitialPulseField(request.resource.data, 'favoritesCount')
+          )
         );
       allow update: if isValidId(photographerId) &&
         isValidStudioActivity(request.resource.data, photographerId) &&
@@ -540,10 +545,15 @@ service cloud.firestore {
           'lastVisitAt', 'lastInquiryAt', 'lastDownloadAt', 'lastFavoriteAt',
           'recentFavorites', 'recentDownloads', 'visitsByHour', 'updatedAt'
         ]) &&
-        isValidMonotonicPulseField(request.resource.data, resource.data, 'profileVisits') &&
-        isValidMonotonicPulseField(request.resource.data, resource.data, 'inquiriesCount') &&
-        isValidMonotonicPulseField(request.resource.data, resource.data, 'downloadsCount') &&
-        isValidMonotonicPulseField(request.resource.data, resource.data, 'favoritesCount');
+        (
+          isTenantOrSuperAdmin(photographerId) ||
+          (
+            isValidMonotonicPulseField(request.resource.data, resource.data, 'profileVisits') &&
+            isValidMonotonicPulseField(request.resource.data, resource.data, 'inquiriesCount') &&
+            isValidMonotonicPulseField(request.resource.data, resource.data, 'downloadsCount') &&
+            isValidMonotonicPulseField(request.resource.data, resource.data, 'favoritesCount')
+          )
+        );
       allow delete: if isValidId(photographerId) && isSuperAdmin();
     }
   }

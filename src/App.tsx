@@ -85,6 +85,7 @@ import {
   getStoredStudioActivity,
   subscribeToStudioActivity,
   recordStudioProfileVisit,
+  reconcileStudioActivityCounts,
 } from './services/firestoreSync';
 import { getStoredPlatformPricing } from './services/platformPricingService';
 import {
@@ -155,6 +156,7 @@ export default function App() {
   const [studioActivity, setStudioActivity] = useState<StudioActivityStats>(() =>
     getStoredStudioActivity(activeTenantId)
   );
+  const lastReconciledFavRef = useRef<Record<string, number>>({});
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isAdminAuthModalOpen, setIsAdminAuthModalOpen] = useState(false);
   const [previewRootLanding, setPreviewRootLanding] = useState(false);
@@ -395,6 +397,39 @@ export default function App() {
   }, [
     activeTenantId,
     firebaseUid,
+    tenantResolution.isPlatformRoot,
+    tenantResolution.isManualPage,
+    tenantResolution.notFound,
+  ]);
+
+  // Keep public zero-PII studioActivity.favoritesCount synced with full favoriteLogs history
+  // when a studio owner or Super Admin views their space (no-op if already accurate).
+  useEffect(() => {
+    if (
+      !firebaseUid ||
+      !(isAdmin || isSuperAdmin) ||
+      tenantResolution.isPlatformRoot ||
+      tenantResolution.isManualPage ||
+      tenantResolution.notFound
+    ) {
+      return;
+    }
+    const realCount = favoriteLogs.length;
+    if (realCount <= studioActivity.favoritesCount) return;
+    if ((lastReconciledFavRef.current[activeTenantId] || 0) >= realCount) return;
+    lastReconciledFavRef.current[activeTenantId] = realCount;
+    reconcileStudioActivityCounts(
+      activeTenantId,
+      { favoritesCount: realCount },
+      { favoritesCount: studioActivity.favoritesCount }
+    ).catch(() => {});
+  }, [
+    activeTenantId,
+    firebaseUid,
+    isAdmin,
+    isSuperAdmin,
+    favoriteLogs.length,
+    studioActivity.favoritesCount,
     tenantResolution.isPlatformRoot,
     tenantResolution.isManualPage,
     tenantResolution.notFound,

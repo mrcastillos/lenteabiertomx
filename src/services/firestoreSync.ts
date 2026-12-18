@@ -11,6 +11,7 @@ import {
   query,
   where,
   limit,
+  getCountFromServer,
 } from 'firebase/firestore';
 import { db, auth, SUPER_ADMIN_EMAIL } from './firebase';
 import { getMediaThumbnailCandidates, isVideoMedia } from './googleDrive';
@@ -1018,8 +1019,70 @@ export interface StudioShowcaseBundle {
   brandTagline?: string;
 }
 
-const SHOWCASE_CACHE_KEY = 'studiophoto_directory_showcase_v1';
+const SHOWCASE_CACHE_KEY = 'studiophoto_directory_showcase_v2';
 const SHOWCASE_CACHE_TTL_MS = 20 * 60 * 1000;
+
+export function invalidatePlatformDirectoryShowcaseCache(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(SHOWCASE_CACHE_KEY);
+    localStorage.removeItem('studiophoto_directory_showcase_v1');
+  } catch {}
+}
+
+export async function reconcileStudioActivityCounts(
+  tenantId: string,
+  totals: {
+    favoritesCount?: number;
+    downloadsCount?: number;
+    inquiriesCount?: number;
+  },
+  currentCloud?: Partial<Pick<StudioActivityStats, 'favoritesCount' | 'downloadsCount' | 'inquiriesCount'>>
+): Promise<boolean> {
+  if (!db || !auth?.currentUser) return false;
+  const cleanTenant = (tenantId || DEFAULT_TENANT_ID).trim() || DEFAULT_TENANT_ID;
+  if (!/^[a-zA-Z0-9_@.\-]+$/.test(cleanTenant)) return false;
+
+  const updates: Record<string, any> = {};
+  if (
+    typeof totals.favoritesCount === 'number' &&
+    totals.favoritesCount > Math.max(0, Number(currentCloud?.favoritesCount) || 0)
+  ) {
+    updates.favoritesCount = Math.floor(totals.favoritesCount);
+  }
+  if (
+    typeof totals.downloadsCount === 'number' &&
+    totals.downloadsCount > Math.max(0, Number(currentCloud?.downloadsCount) || 0)
+  ) {
+    updates.downloadsCount = Math.floor(totals.downloadsCount);
+  }
+  if (
+    typeof totals.inquiriesCount === 'number' &&
+    totals.inquiriesCount > Math.max(0, Number(currentCloud?.inquiriesCount) || 0)
+  ) {
+    updates.inquiriesCount = Math.floor(totals.inquiriesCount);
+  }
+
+  if (Object.keys(updates).length === 0) return false;
+
+  const nowIso = new Date().toISOString();
+  try {
+    await setDoc(
+      doc(db, 'studioActivity', cleanTenant),
+      {
+        photographerId: cleanTenant,
+        ...updates,
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+    invalidatePlatformDirectoryShowcaseCache();
+    return true;
+  } catch (err) {
+    console.warn('Could not reconcile studioActivity counts:', err);
+    return false;
+  }
+}
 
 export async function fetchPlatformDirectoryShowcase(
   options?: { forceRefresh?: boolean }
@@ -1730,6 +1793,8 @@ export interface StudioGalleryMetric {
   title: string;
   category: string;
   viewsCount: number;
+  favoritesCount: number;
+  downloadsCount: number;
   photosCount: number;
   isPrivate: boolean;
 }
@@ -1781,6 +1846,7 @@ export interface DatabaseStatsReport {
   limitBytes: number;
   docsReadCount: number;
   generatedAt: string;
+  syncedStudiosCount?: number;
   heaviestDoc: HeaviestDocumentInfo | null;
   hourlyActivity: HourlyActivityPoint[];
   dailyGrowth: DailyGrowthPoint[];
@@ -1961,6 +2027,11 @@ export async function getDatabaseStatsFromCloud(): Promise<DatabaseStatsReport> 
     downloadsLogCount: number;
     favoritesLogCount: number;
     inquiriesLogCount: number;
+    cloudFavoritesCount: number;
+    cloudDownloadsCount: number;
+    cloudInquiriesCount: number;
+    galleryFavsMap: Map<string, number>;
+    galleryDownloadsMap: Map<string, number>;
     usersCount: number;
     lastVisitAt?: string;
     lastDownloadAt?: string;
@@ -1994,6 +2065,11 @@ export async function getDatabaseStatsFromCloud(): Promise<DatabaseStatsReport> 
         downloadsLogCount: 0,
         favoritesLogCount: 0,
         inquiriesLogCount: 0,
+        cloudFavoritesCount: 0,
+        cloudDownloadsCount: 0,
+        cloudInquiriesCount: 0,
+        galleryFavsMap: new Map(),
+        galleryDownloadsMap: new Map(),
         usersCount: 0,
         visitsByHour: {},
         hourly: createEmptyHourlyArray(),
@@ -2055,16 +2131,24 @@ export async function getDatabaseStatsFromCloud(): Promise<DatabaseStatsReport> 
             title: typeof data?.title === 'string' && data.title ? data.title : d.id,
             category: typeof data?.category === 'string' && data.category ? data.category : 'Portafolio',
             viewsCount,
+            favoritesCount: 0,
+            downloadsCount: 0,
             photosCount,
             isPrivate,
           });
         } else if (name === 'users') {
           bucket.usersCount += 1;
         } else if (name === 'studioActivity') {
+          const cloudFavs = Math.max(0, Number(data?.favoritesCount) || 0);
+          const cloudDls = Math.max(0, Number(data?.downloadsCount) || 0);
+          const cloudInqs = Math.max(0, Number(data?.inquiriesCount) || 0);
+          bucket.cloudFavoritesCount = Math.max(bucket.cloudFavoritesCount, cloudFavs);
+          bucket.cloudDownloadsCount = Math.max(bucket.cloudDownloadsCount, cloudDls);
+          bucket.cloudInquiriesCount = Math.max(bucket.cloudInquiriesCount, cloudInqs);
           bucket.profileVisits = Math.max(bucket.profileVisits, Number(data?.profileVisits) || 0);
-          bucket.downloadsCount = Math.max(bucket.downloadsCount, Number(data?.downloadsCount) || 0);
-          bucket.favoritesCount = Math.max(bucket.favoritesCount, Number(data?.favoritesCount) || 0);
-          bucket.inquiriesCount = Math.max(bucket.inquiriesCount, Number(data?.inquiriesCount) || 0);
+          bucket.downloadsCount = Math.max(bucket.downloadsCount, cloudDls);
+          bucket.favoritesCount = Math.max(bucket.favoritesCount, cloudFavs);
+          bucket.inquiriesCount = Math.max(bucket.inquiriesCount, cloudInqs);
           if (typeof data?.lastVisitAt === 'string') {
             bucket.lastVisitAt = data.lastVisitAt;
           }
@@ -2089,6 +2173,12 @@ export async function getDatabaseStatsFromCloud(): Promise<DatabaseStatsReport> 
           bucket.downloadsLogCount += 1;
           if (data?.type === 'zip') bucket.downloadsZipCount += 1;
           else bucket.downloadsSingleCount += 1;
+          if (typeof data?.galleryId === 'string' && data.galleryId) {
+            bucket.galleryDownloadsMap.set(
+              data.galleryId,
+              (bucket.galleryDownloadsMap.get(data.galleryId) || 0) + 1
+            );
+          }
           const ts = getCdmxHourAndDate(data?.timestamp);
           if (ts) {
             const hIdx = Number(ts.hour);
@@ -2101,6 +2191,12 @@ export async function getDatabaseStatsFromCloud(): Promise<DatabaseStatsReport> 
           }
         } else if (name === 'favoriteLogs') {
           bucket.favoritesLogCount += 1;
+          if (typeof data?.galleryId === 'string' && data.galleryId) {
+            bucket.galleryFavsMap.set(
+              data.galleryId,
+              (bucket.galleryFavsMap.get(data.galleryId) || 0) + 1
+            );
+          }
           const ts = getCdmxHourAndDate(data?.timestamp);
           if (ts) {
             const hIdx = Number(ts.hour);
@@ -2126,13 +2222,76 @@ export async function getDatabaseStatsFromCloud(): Promise<DatabaseStatsReport> 
         }
       });
 
+      let exactCount = snap.size;
+      const isCapped = snap.size >= DB_STATS_QUERY_LIMIT;
+      if (
+        isCapped &&
+        (name === 'favoriteLogs' || name === 'downloadLogs' || name === 'inquiries')
+      ) {
+        try {
+          const totalCountSnap = await getCountFromServer(collection(db, name));
+          docsReadCount += 1;
+          const serverTotal = totalCountSnap.data().count;
+          if (serverTotal > exactCount) {
+            exactCount = serverTotal;
+          }
+
+          // Reconcile per-studio exact counts cheaply via index counts (1 read per studio)
+          const knownStudioIds = Array.from(studioBuckets.keys()).filter(
+            (id) => id !== '__platform__' && id !== DEFAULT_TENANT_ID
+          );
+          let otherStudiosTotal = 0;
+          for (const sid of knownStudioIds) {
+            try {
+              const sCountSnap = await getCountFromServer(
+                query(collection(db, name), where('photographerId', '==', sid))
+              );
+              docsReadCount += 1;
+              const sCount = sCountSnap.data().count;
+              otherStudiosTotal += sCount;
+              const b = ensureStudioBucket(sid);
+              if (name === 'favoriteLogs') b.favoritesLogCount = Math.max(b.favoritesLogCount, sCount);
+              if (name === 'downloadLogs') b.downloadsLogCount = Math.max(b.downloadsLogCount, sCount);
+              if (name === 'inquiries') b.inquiriesLogCount = Math.max(b.inquiriesLogCount, sCount);
+            } catch {}
+          }
+          // Include platform inquiries if applicable
+          if (name === 'inquiries' && studioBuckets.has('__platform__')) {
+            try {
+              const pCountSnap = await getCountFromServer(
+                query(collection(db, name), where('photographerId', '==', '__platform__'))
+              );
+              docsReadCount += 1;
+              const pCount = pCountSnap.data().count;
+              otherStudiosTotal += pCount;
+              ensureStudioBucket('__platform__').inquiriesLogCount = Math.max(
+                ensureStudioBucket('__platform__').inquiriesLogCount,
+                pCount
+              );
+            } catch {}
+          }
+          // Remaining docs belong to default tenant (including legacy docs without photographerId)
+          const defaultRemainder = Math.max(0, exactCount - otherStudiosTotal);
+          const defBucket = ensureStudioBucket(DEFAULT_TENANT_ID);
+          if (name === 'favoriteLogs') {
+            defBucket.favoritesLogCount = Math.max(defBucket.favoritesLogCount, defaultRemainder);
+          } else if (name === 'downloadLogs') {
+            defBucket.downloadsLogCount = Math.max(defBucket.downloadsLogCount, defaultRemainder);
+          } else if (name === 'inquiries') {
+            defBucket.inquiriesLogCount = Math.max(defBucket.inquiriesLogCount, defaultRemainder);
+          }
+        } catch (err) {
+          console.warn(`Could not get exact count for ${name}:`, err);
+        }
+      }
+
       collections.push({
         collection: name,
-        count: snap.size,
+        count: exactCount,
         bytes: colBytes,
-        capped: snap.size >= DB_STATS_QUERY_LIMIT,
+        capped: isCapped,
       });
-      totalDocs += snap.size;
+      totalDocs += exactCount;
       totalBytes += colBytes;
     } catch (err) {
       console.warn(`Error reading stats for ${name}:`, err);
@@ -2140,11 +2299,53 @@ export async function getDatabaseStatsFromCloud(): Promise<DatabaseStatsReport> 
     }
   }
 
+  let syncedStudiosCount = 0;
+  const reconcilePromises: Promise<boolean>[] = [];
+
   const byStudio: StudioDatabaseStat[] = Array.from(studioBuckets.entries()).map(
     ([studioId, bucket]) => {
-      const topGalleries = [...bucket.galleriesList]
-        .sort((a, b) => b.viewsCount - a.viewsCount || b.photosCount - a.photosCount)
-        .slice(0, 6);
+      const topGalleries = bucket.galleriesList
+        .map((g) => ({
+          ...g,
+          favoritesCount: bucket.galleryFavsMap.get(g.id) || 0,
+          downloadsCount: bucket.galleryDownloadsMap.get(g.id) || 0,
+        }))
+        .sort(
+          (a, b) =>
+            b.viewsCount - a.viewsCount ||
+            b.favoritesCount - a.favoritesCount ||
+            b.downloadsCount - a.downloadsCount ||
+            b.photosCount - a.photosCount
+        )
+        .slice(0, 12);
+
+      const trueDownloads = Math.max(bucket.downloadsCount, bucket.downloadsLogCount);
+      const trueFavorites = Math.max(bucket.favoritesCount, bucket.favoritesLogCount);
+      const trueInquiries = Math.max(bucket.inquiriesCount, bucket.inquiriesLogCount);
+
+      // Automatically backfill historical counts into zero-PII studioActivity so homepage `/` matches reports
+      if (
+        auth?.currentUser &&
+        (trueFavorites > bucket.cloudFavoritesCount ||
+          trueDownloads > bucket.cloudDownloadsCount ||
+          trueInquiries > bucket.cloudInquiriesCount)
+      ) {
+        reconcilePromises.push(
+          reconcileStudioActivityCounts(
+            studioId,
+            {
+              favoritesCount: trueFavorites,
+              downloadsCount: trueDownloads,
+              inquiriesCount: trueInquiries,
+            },
+            {
+              favoritesCount: bucket.cloudFavoritesCount,
+              downloadsCount: bucket.cloudDownloadsCount,
+              inquiriesCount: bucket.cloudInquiriesCount,
+            }
+          )
+        );
+      }
 
       return {
         studioId,
@@ -2166,9 +2367,9 @@ export async function getDatabaseStatsFromCloud(): Promise<DatabaseStatsReport> 
           totalPhotosCount: bucket.totalPhotosCount,
           galleryViewsTotal: bucket.galleryViewsTotal,
           profileVisits: bucket.profileVisits,
-          downloadsCount: Math.max(bucket.downloadsCount, bucket.downloadsLogCount),
-          favoritesCount: Math.max(bucket.favoritesCount, bucket.favoritesLogCount),
-          inquiriesCount: Math.max(bucket.inquiriesCount, bucket.inquiriesLogCount),
+          downloadsCount: trueDownloads,
+          favoritesCount: trueFavorites,
+          inquiriesCount: trueInquiries,
           downloadsZipCount: bucket.downloadsZipCount,
           downloadsSingleCount: bucket.downloadsSingleCount,
           usersCount: bucket.usersCount,
@@ -2183,6 +2384,11 @@ export async function getDatabaseStatsFromCloud(): Promise<DatabaseStatsReport> 
       };
     }
   );
+
+  if (reconcilePromises.length > 0) {
+    const results = await Promise.all(reconcilePromises);
+    syncedStudiosCount = results.filter(Boolean).length;
+  }
 
   byStudio.sort((a, b) => {
     if (Boolean(a.isPlatform) !== Boolean(b.isPlatform)) {
@@ -2201,6 +2407,7 @@ export async function getDatabaseStatsFromCloud(): Promise<DatabaseStatsReport> 
     limitBytes: FIRESTORE_FREE_LIMIT_BYTES,
     docsReadCount,
     generatedAt: new Date().toISOString(),
+    syncedStudiosCount,
     heaviestDoc,
     hourlyActivity: globalHourly,
     dailyGrowth: buildDailyGrowthSeries(globalDayMap),

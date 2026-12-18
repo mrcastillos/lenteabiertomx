@@ -442,25 +442,29 @@ export function exportStudioAnalyticsPdf(payload: StudioReportPdfPayload): void 
     doc.setFontSize(10.5);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(24, 24, 27);
-    doc.text('Colecciones Más Vistas del Estudio', margin, y);
+    doc.text('Colecciones con Mayor Actividad del Estudio', margin, y);
     y += 5;
     doc.setFontSize(8);
     doc.setFillColor(24, 24, 27);
     doc.setTextColor(255, 255, 255);
     doc.rect(margin, y - 3.5, contentW, 6, 'F');
     doc.text('Galería', margin + 2, y + 0.5);
-    doc.text('Categoría', margin + 88, y + 0.5);
-    doc.text('Fotos', margin + 126, y + 0.5);
-    doc.text('Vistas', margin + 148, y + 0.5);
+    doc.text('Categoría', margin + 72, y + 0.5);
+    doc.text('Fotos', margin + 106, y + 0.5);
+    doc.text('Vistas', margin + 121, y + 0.5);
+    doc.text('Favs', margin + 137, y + 0.5);
+    doc.text('Desc.', margin + 151, y + 0.5);
     doc.text('Tipo', margin + 166, y + 0.5);
     y += 5;
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(39, 39, 42);
-    payload.topGalleries.slice(0, 6).forEach((g) => {
-      doc.text(g.title.slice(0, 38), margin + 2, y);
-      doc.text(g.category.slice(0, 18), margin + 88, y);
-      doc.text(String(g.photosCount), margin + 126, y);
-      doc.text(String(g.viewsCount), margin + 148, y);
+    payload.topGalleries.slice(0, 7).forEach((g) => {
+      doc.text(g.title.slice(0, 32), margin + 2, y);
+      doc.text(g.category.slice(0, 15), margin + 72, y);
+      doc.text(String(g.photosCount), margin + 106, y);
+      doc.text(String(g.viewsCount), margin + 121, y);
+      doc.text(String(g.favoritesCount || 0), margin + 137, y);
+      doc.text(String(g.downloadsCount || 0), margin + 151, y);
       doc.text(g.isPrivate ? 'Privada' : 'Pública', margin + 166, y);
       y += 5;
     });
