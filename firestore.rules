@@ -256,11 +256,25 @@ service cloud.firestore {
         );
     }
 
+    function isValidVisitsByHour(data) {
+      return !('visitsByHour' in data) ||
+        data.visitsByHour == null ||
+        (
+          data.visitsByHour is map &&
+          data.visitsByHour.size() <= 24 &&
+          data.visitsByHour.keys().hasOnly([
+            '00', '01', '02', '03', '04', '05', '06', '07',
+            '08', '09', '10', '11', '12', '13', '14', '15',
+            '16', '17', '18', '19', '20', '21', '22', '23'
+          ])
+        );
+    }
+
     function isValidStudioActivity(data, activityId) {
       return data.keys().hasOnly([
           'photographerId', 'profileVisits', 'inquiriesCount', 'downloadsCount', 'favoritesCount',
           'lastVisitAt', 'lastInquiryAt', 'lastDownloadAt', 'lastFavoriteAt',
-          'recentFavorites', 'recentDownloads', 'updatedAt'
+          'recentFavorites', 'recentDownloads', 'visitsByHour', 'updatedAt'
         ]) &&
         data.keys().hasAll(['photographerId', 'updatedAt']) &&
         data.photographerId == activityId &&
@@ -274,6 +288,7 @@ service cloud.firestore {
         isOptionalString(data, 'lastFavoriteAt', 64) &&
         isValidPulseHighlightList(data, 'recentFavorites', 8) &&
         isValidPulseHighlightList(data, 'recentDownloads', 6) &&
+        isValidVisitsByHour(data) &&
         data.updatedAt is string &&
         data.updatedAt.size() >= 1 &&
         data.updatedAt.size() <= 64;
@@ -523,7 +538,7 @@ service cloud.firestore {
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'photographerId', 'profileVisits', 'inquiriesCount', 'downloadsCount', 'favoritesCount',
           'lastVisitAt', 'lastInquiryAt', 'lastDownloadAt', 'lastFavoriteAt',
-          'recentFavorites', 'recentDownloads', 'updatedAt'
+          'recentFavorites', 'recentDownloads', 'visitsByHour', 'updatedAt'
         ]) &&
         isValidMonotonicPulseField(request.resource.data, resource.data, 'profileVisits') &&
         isValidMonotonicPulseField(request.resource.data, resource.data, 'inquiriesCount') &&

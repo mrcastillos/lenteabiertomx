@@ -325,6 +325,7 @@ export interface StudioActivityStats {
   inquiriesCount: number;
   downloadsCount: number;
   favoritesCount: number;
+  visitsByHour?: Record<string, number>;
   lastVisitAt?: string;
   updatedAt?: string;
 }

@@ -966,13 +966,29 @@ export async function recordStudioProfileVisit(
   saveStoredStudioActivity(cleanTenant, optimistic);
 
   if (!db) return true;
-  const nowIso = new Date().toISOString();
+  const now = new Date();
+  const nowIso = now.toISOString();
+  let cdmxHour = String(now.getHours()).padStart(2, '0');
+  try {
+    const formatted = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Mexico_City',
+      hour: '2-digit',
+      hour12: false,
+    }).format(now);
+    const parsedHour = Number(formatted);
+    if (Number.isFinite(parsedHour)) {
+      cdmxHour = String(parsedHour === 24 ? 0 : parsedHour).padStart(2, '0');
+    }
+  } catch {}
   try {
     await setDoc(
       doc(db, 'studioActivity', cleanTenant),
       {
         photographerId: cleanTenant,
         profileVisits: increment(1),
+        visitsByHour: {
+          [cdmxHour]: increment(1),
+        },
         lastVisitAt: nowIso,
         updatedAt: nowIso,
       },
@@ -1664,45 +1680,457 @@ export function subscribeToUsers(
 // SUPER ADMIN DATABASE STATS, WIPE & FACTORY RESET
 // ----------------------------------------------------------------------
 
+export const FIRESTORE_FREE_LIMIT_BYTES = 1024 * 1024 * 1024; // 1 GiB
+export const FIRESTORE_DOC_MAX_BYTES = 1024 * 1024; // 1 MiB
+export const FIRESTORE_DAILY_READ_LIMIT = 50000;
+export const FIRESTORE_DAILY_WRITE_LIMIT = 40000;
+const DB_STATS_QUERY_LIMIT = 200;
+const DB_REPORT_CACHE_KEY = 'studiophoto_db_report_cache_v2';
+
+export const DB_STATS_COLLECTIONS = [
+  'photographers',
+  'galleries',
+  'users',
+  'siteConfig',
+  'inquiries',
+  'downloadLogs',
+  'favoriteLogs',
+  'studioActivity',
+] as const;
+
 export interface DatabaseCollectionStat {
   collection: string;
   count: number;
   bytes: number;
+  capped?: boolean;
 }
 
-export async function getDatabaseStatsFromCloud(): Promise<{
+export interface HourlyActivityPoint {
+  hour: string; // '00'..'23'
+  label: string; // '00h'..'23h'
+  visits: number;
+  downloads: number;
+  favorites: number;
+  inquiries: number;
+}
+
+export interface DailyGrowthPoint {
+  date: string; // 'YYYY-MM-DD'
+  shortLabel: string; // 'DD/MM'
+  downloads: number;
+  favorites: number;
+  inquiries: number;
+  cumDownloads: number;
+  cumFavorites: number;
+  cumInquiries: number;
+}
+
+export interface StudioGalleryMetric {
+  id: string;
+  title: string;
+  category: string;
+  viewsCount: number;
+  photosCount: number;
+  isPrivate: boolean;
+}
+
+export interface StudioAnalyticsSummary {
+  galleriesCount: number;
+  publicGalleriesCount: number;
+  privateGalleriesCount: number;
+  totalPhotosCount: number;
+  galleryViewsTotal: number;
+  profileVisits: number;
+  downloadsCount: number;
+  favoritesCount: number;
+  inquiriesCount: number;
+  downloadsZipCount: number;
+  downloadsSingleCount: number;
+  usersCount: number;
+  lastVisitAt?: string;
+  lastDownloadAt?: string;
+  lastFavoriteAt?: string;
+  visitsByHour: Record<string, number>;
+  hourlyActivity: HourlyActivityPoint[];
+  dailyGrowth: DailyGrowthPoint[];
+  topGalleries: StudioGalleryMetric[];
+}
+
+export interface HeaviestDocumentInfo {
+  collection: string;
+  docId: string;
+  studioId: string;
+  label: string;
+  bytes: number;
+}
+
+export interface StudioDatabaseStat {
+  studioId: string;
+  isPlatform?: boolean;
+  totalDocs: number;
+  totalBytes: number;
+  collections: DatabaseCollectionStat[];
+  analytics: StudioAnalyticsSummary;
+}
+
+export interface DatabaseStatsReport {
   collections: DatabaseCollectionStat[];
   totalDocs: number;
   totalBytes: number;
-}> {
-  if (!db) {
-    return { collections: [], totalDocs: 0, totalBytes: 0 };
+  freeBytes: number;
+  limitBytes: number;
+  docsReadCount: number;
+  generatedAt: string;
+  heaviestDoc: HeaviestDocumentInfo | null;
+  hourlyActivity: HourlyActivityPoint[];
+  dailyGrowth: DailyGrowthPoint[];
+  byStudio: StudioDatabaseStat[];
+}
+
+function getCdmxHourAndDate(rawTs?: string | null): { hour: string; date: string } | null {
+  if (!rawTs || typeof rawTs !== 'string') return null;
+  const parsed = new Date(rawTs);
+  if (Number.isNaN(parsed.getTime())) return null;
+  try {
+    const dateParts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Mexico_City',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(parsed);
+    const y = dateParts.find((p) => p.type === 'year')?.value;
+    const m = dateParts.find((p) => p.type === 'month')?.value;
+    const d = dateParts.find((p) => p.type === 'day')?.value;
+    const hourStr = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Mexico_City',
+      hour: '2-digit',
+      hour12: false,
+    }).format(parsed);
+    const hNum = Number(hourStr);
+    const hour = String(Number.isFinite(hNum) ? (hNum === 24 ? 0 : hNum) : 0).padStart(2, '0');
+    if (!y || !m || !d) return null;
+    return { hour, date: `${y}-${m}-${d}` };
+  } catch {
+    return null;
   }
-  const names = [
-    'photographers',
-    'galleries',
-    'users',
-    'siteConfig',
-    'inquiries',
-    'downloadLogs',
-    'favoriteLogs',
-  ];
+}
+
+function createEmptyHourlyArray(): HourlyActivityPoint[] {
+  return Array.from({ length: 24 }, (_, idx) => {
+    const hour = String(idx).padStart(2, '0');
+    return {
+      hour,
+      label: `${hour}h`,
+      visits: 0,
+      downloads: 0,
+      favorites: 0,
+      inquiries: 0,
+    };
+  });
+}
+
+function buildDailyGrowthSeries(
+  dayMap: Map<string, { downloads: number; favorites: number; inquiries: number }>
+): DailyGrowthPoint[] {
+  const sortedDates = Array.from(dayMap.keys()).sort();
+  let cumDownloads = 0;
+  let cumFavorites = 0;
+  let cumInquiries = 0;
+  return sortedDates.map((date) => {
+    const entry = dayMap.get(date)!;
+    cumDownloads += entry.downloads;
+    cumFavorites += entry.favorites;
+    cumInquiries += entry.inquiries;
+    const [, m, d] = date.split('-');
+    return {
+      date,
+      shortLabel: m && d ? `${d}/${m}` : date,
+      downloads: entry.downloads,
+      favorites: entry.favorites,
+      inquiries: entry.inquiries,
+      cumDownloads,
+      cumFavorites,
+      cumInquiries,
+    };
+  });
+}
+
+export function getCachedDatabaseStats(): DatabaseStatsReport | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(DB_REPORT_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as DatabaseStatsReport;
+    if (parsed && Array.isArray(parsed.byStudio) && Array.isArray(parsed.hourlyActivity)) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveDocTenantForStats(
+  collectionName: string,
+  docId: string,
+  data: Record<string, any> | undefined
+): string {
+  const rawPid =
+    typeof data?.photographerId === 'string' ? data.photographerId.trim() : '';
+
+  if (collectionName === 'photographers') {
+    return (typeof data?.id === 'string' && data.id.trim()) || docId || DEFAULT_TENANT_ID;
+  }
+  if (collectionName === 'siteConfig') {
+    if (docId === PLATFORM_PRICING_DOC_ID || rawPid === '__platform__') {
+      return '__platform__';
+    }
+    if (docId === 'main') {
+      return DEFAULT_TENANT_ID;
+    }
+    return rawPid || docId || DEFAULT_TENANT_ID;
+  }
+  if (collectionName === 'studioActivity') {
+    if (docId === '__platform__' || rawPid === '__platform__') {
+      return '__platform__';
+    }
+    return rawPid || docId || DEFAULT_TENANT_ID;
+  }
+  if (rawPid === '__platform__') {
+    return '__platform__';
+  }
+  return rawPid || DEFAULT_TENANT_ID;
+}
+
+export async function getDatabaseStatsFromCloud(): Promise<DatabaseStatsReport> {
+  const emptyHourly = createEmptyHourlyArray();
+  if (!db) {
+    return {
+      collections: [],
+      totalDocs: 0,
+      totalBytes: 0,
+      freeBytes: FIRESTORE_FREE_LIMIT_BYTES,
+      limitBytes: FIRESTORE_FREE_LIMIT_BYTES,
+      docsReadCount: 0,
+      generatedAt: new Date().toISOString(),
+      heaviestDoc: null,
+      hourlyActivity: emptyHourly,
+      dailyGrowth: [],
+      byStudio: [],
+    };
+  }
+
+  const encoder = new TextEncoder();
   const collections: DatabaseCollectionStat[] = [];
   let totalDocs = 0;
   let totalBytes = 0;
+  let docsReadCount = 0;
+  let heaviestDoc: HeaviestDocumentInfo | null = null;
 
-  for (const name of names) {
+  const globalHourly = createEmptyHourlyArray();
+  const globalDayMap = new Map<
+    string,
+    { downloads: number; favorites: number; inquiries: number }
+  >();
+
+  const bumpDay = (
+    map: Map<string, { downloads: number; favorites: number; inquiries: number }>,
+    date: string,
+    field: 'downloads' | 'favorites' | 'inquiries'
+  ) => {
+    const prev = map.get(date) || { downloads: 0, favorites: 0, inquiries: 0 };
+    prev[field] += 1;
+    map.set(date, prev);
+  };
+
+  interface MutableStudioBucket {
+    totalDocs: number;
+    totalBytes: number;
+    byCollection: Map<string, { count: number; bytes: number }>;
+    galleriesCount: number;
+    publicGalleriesCount: number;
+    privateGalleriesCount: number;
+    totalPhotosCount: number;
+    galleryViewsTotal: number;
+    profileVisits: number;
+    downloadsCount: number;
+    favoritesCount: number;
+    inquiriesCount: number;
+    downloadsZipCount: number;
+    downloadsSingleCount: number;
+    downloadsLogCount: number;
+    favoritesLogCount: number;
+    inquiriesLogCount: number;
+    usersCount: number;
+    lastVisitAt?: string;
+    lastDownloadAt?: string;
+    lastFavoriteAt?: string;
+    visitsByHour: Record<string, number>;
+    hourly: HourlyActivityPoint[];
+    dayMap: Map<string, { downloads: number; favorites: number; inquiries: number }>;
+    galleriesList: StudioGalleryMetric[];
+  }
+
+  const studioBuckets = new Map<string, MutableStudioBucket>();
+
+  const ensureStudioBucket = (studioId: string): MutableStudioBucket => {
+    let bucket = studioBuckets.get(studioId);
+    if (!bucket) {
+      bucket = {
+        totalDocs: 0,
+        totalBytes: 0,
+        byCollection: new Map(),
+        galleriesCount: 0,
+        publicGalleriesCount: 0,
+        privateGalleriesCount: 0,
+        totalPhotosCount: 0,
+        galleryViewsTotal: 0,
+        profileVisits: 0,
+        downloadsCount: 0,
+        favoritesCount: 0,
+        inquiriesCount: 0,
+        downloadsZipCount: 0,
+        downloadsSingleCount: 0,
+        downloadsLogCount: 0,
+        favoritesLogCount: 0,
+        inquiriesLogCount: 0,
+        usersCount: 0,
+        visitsByHour: {},
+        hourly: createEmptyHourlyArray(),
+        dayMap: new Map(),
+        galleriesList: [],
+      };
+      studioBuckets.set(studioId, bucket);
+    }
+    return bucket;
+  };
+
+  for (const name of DB_STATS_COLLECTIONS) {
     try {
-      const snap = await getDocs(query(collection(db, name), limit(200)));
+      const snap = await getDocs(query(collection(db, name), limit(DB_STATS_QUERY_LIMIT)));
+      docsReadCount += Math.max(1, snap.size);
       let colBytes = 0;
+
       snap.forEach((d) => {
-        const json = JSON.stringify(d.data());
-        colBytes += new TextEncoder().encode(json).length;
+        const data = d.data() as Record<string, any>;
+        const docBytes = encoder.encode(JSON.stringify(data)).length;
+        colBytes += docBytes;
+
+        const tenantId = resolveDocTenantForStats(name, d.id, data);
+        const bucket = ensureStudioBucket(tenantId);
+        bucket.totalDocs += 1;
+        bucket.totalBytes += docBytes;
+        const prevCol = bucket.byCollection.get(name) || { count: 0, bytes: 0 };
+        bucket.byCollection.set(name, {
+          count: prevCol.count + 1,
+          bytes: prevCol.bytes + docBytes,
+        });
+
+        if (!heaviestDoc || docBytes > heaviestDoc.bytes) {
+          heaviestDoc = {
+            collection: name,
+            docId: d.id,
+            studioId: tenantId,
+            label:
+              (typeof data?.title === 'string' && data.title) ||
+              (typeof data?.brandName === 'string' && data.brandName) ||
+              (typeof data?.name === 'string' && data.name) ||
+              d.id,
+            bytes: docBytes,
+          };
+        }
+
+        // Extract zero-extra-read analytics from the same document payload
+        if (name === 'galleries') {
+          const photosCount = Array.isArray(data?.photos) ? data.photos.length : 0;
+          const viewsCount = Math.max(0, Number(data?.viewsCount) || 0);
+          const isPrivate = Boolean(data?.isPrivate);
+          bucket.galleriesCount += 1;
+          if (isPrivate) bucket.privateGalleriesCount += 1;
+          else bucket.publicGalleriesCount += 1;
+          bucket.totalPhotosCount += photosCount;
+          bucket.galleryViewsTotal += viewsCount;
+          bucket.galleriesList.push({
+            id: d.id,
+            title: typeof data?.title === 'string' && data.title ? data.title : d.id,
+            category: typeof data?.category === 'string' && data.category ? data.category : 'Portafolio',
+            viewsCount,
+            photosCount,
+            isPrivate,
+          });
+        } else if (name === 'users') {
+          bucket.usersCount += 1;
+        } else if (name === 'studioActivity') {
+          bucket.profileVisits = Math.max(bucket.profileVisits, Number(data?.profileVisits) || 0);
+          bucket.downloadsCount = Math.max(bucket.downloadsCount, Number(data?.downloadsCount) || 0);
+          bucket.favoritesCount = Math.max(bucket.favoritesCount, Number(data?.favoritesCount) || 0);
+          bucket.inquiriesCount = Math.max(bucket.inquiriesCount, Number(data?.inquiriesCount) || 0);
+          if (typeof data?.lastVisitAt === 'string') {
+            bucket.lastVisitAt = data.lastVisitAt;
+          }
+          if (typeof data?.lastDownloadAt === 'string') {
+            bucket.lastDownloadAt = data.lastDownloadAt;
+          }
+          if (typeof data?.lastFavoriteAt === 'string') {
+            bucket.lastFavoriteAt = data.lastFavoriteAt;
+          }
+          if (data?.visitsByHour && typeof data.visitsByHour === 'object') {
+            for (let h = 0; h < 24; h++) {
+              const key = String(h).padStart(2, '0');
+              const count = Math.max(0, Number(data.visitsByHour[key]) || 0);
+              if (count > 0) {
+                bucket.visitsByHour[key] = (bucket.visitsByHour[key] || 0) + count;
+                bucket.hourly[h].visits += count;
+                globalHourly[h].visits += count;
+              }
+            }
+          }
+        } else if (name === 'downloadLogs') {
+          bucket.downloadsLogCount += 1;
+          if (data?.type === 'zip') bucket.downloadsZipCount += 1;
+          else bucket.downloadsSingleCount += 1;
+          const ts = getCdmxHourAndDate(data?.timestamp);
+          if (ts) {
+            const hIdx = Number(ts.hour);
+            if (hIdx >= 0 && hIdx < 24) {
+              bucket.hourly[hIdx].downloads += 1;
+              globalHourly[hIdx].downloads += 1;
+            }
+            bumpDay(bucket.dayMap, ts.date, 'downloads');
+            bumpDay(globalDayMap, ts.date, 'downloads');
+          }
+        } else if (name === 'favoriteLogs') {
+          bucket.favoritesLogCount += 1;
+          const ts = getCdmxHourAndDate(data?.timestamp);
+          if (ts) {
+            const hIdx = Number(ts.hour);
+            if (hIdx >= 0 && hIdx < 24) {
+              bucket.hourly[hIdx].favorites += 1;
+              globalHourly[hIdx].favorites += 1;
+            }
+            bumpDay(bucket.dayMap, ts.date, 'favorites');
+            bumpDay(globalDayMap, ts.date, 'favorites');
+          }
+        } else if (name === 'inquiries') {
+          bucket.inquiriesLogCount += 1;
+          const ts = getCdmxHourAndDate(data?.createdAt);
+          if (ts) {
+            const hIdx = Number(ts.hour);
+            if (hIdx >= 0 && hIdx < 24) {
+              bucket.hourly[hIdx].inquiries += 1;
+              globalHourly[hIdx].inquiries += 1;
+            }
+            bumpDay(bucket.dayMap, ts.date, 'inquiries');
+            bumpDay(globalDayMap, ts.date, 'inquiries');
+          }
+        }
       });
+
       collections.push({
         collection: name,
         count: snap.size,
         bytes: colBytes,
+        capped: snap.size >= DB_STATS_QUERY_LIMIT,
       });
       totalDocs += snap.size;
       totalBytes += colBytes;
@@ -1712,7 +2140,80 @@ export async function getDatabaseStatsFromCloud(): Promise<{
     }
   }
 
-  return { collections, totalDocs, totalBytes };
+  const byStudio: StudioDatabaseStat[] = Array.from(studioBuckets.entries()).map(
+    ([studioId, bucket]) => {
+      const topGalleries = [...bucket.galleriesList]
+        .sort((a, b) => b.viewsCount - a.viewsCount || b.photosCount - a.photosCount)
+        .slice(0, 6);
+
+      return {
+        studioId,
+        isPlatform: studioId === '__platform__',
+        totalDocs: bucket.totalDocs,
+        totalBytes: bucket.totalBytes,
+        collections: DB_STATS_COLLECTIONS.map((colName) => {
+          const entry = bucket.byCollection.get(colName);
+          return {
+            collection: colName,
+            count: entry?.count || 0,
+            bytes: entry?.bytes || 0,
+          };
+        }),
+        analytics: {
+          galleriesCount: bucket.galleriesCount,
+          publicGalleriesCount: bucket.publicGalleriesCount,
+          privateGalleriesCount: bucket.privateGalleriesCount,
+          totalPhotosCount: bucket.totalPhotosCount,
+          galleryViewsTotal: bucket.galleryViewsTotal,
+          profileVisits: bucket.profileVisits,
+          downloadsCount: Math.max(bucket.downloadsCount, bucket.downloadsLogCount),
+          favoritesCount: Math.max(bucket.favoritesCount, bucket.favoritesLogCount),
+          inquiriesCount: Math.max(bucket.inquiriesCount, bucket.inquiriesLogCount),
+          downloadsZipCount: bucket.downloadsZipCount,
+          downloadsSingleCount: bucket.downloadsSingleCount,
+          usersCount: bucket.usersCount,
+          lastVisitAt: bucket.lastVisitAt,
+          lastDownloadAt: bucket.lastDownloadAt,
+          lastFavoriteAt: bucket.lastFavoriteAt,
+          visitsByHour: bucket.visitsByHour,
+          hourlyActivity: bucket.hourly,
+          dailyGrowth: buildDailyGrowthSeries(bucket.dayMap),
+          topGalleries,
+        },
+      };
+    }
+  );
+
+  byStudio.sort((a, b) => {
+    if (Boolean(a.isPlatform) !== Boolean(b.isPlatform)) {
+      return a.isPlatform ? 1 : -1;
+    }
+    return b.totalBytes - a.totalBytes;
+  });
+
+  const freeBytes = Math.max(0, FIRESTORE_FREE_LIMIT_BYTES - totalBytes);
+
+  const report: DatabaseStatsReport = {
+    collections,
+    totalDocs,
+    totalBytes,
+    freeBytes,
+    limitBytes: FIRESTORE_FREE_LIMIT_BYTES,
+    docsReadCount,
+    generatedAt: new Date().toISOString(),
+    heaviestDoc,
+    hourlyActivity: globalHourly,
+    dailyGrowth: buildDailyGrowthSeries(globalDayMap),
+    byStudio,
+  };
+
+  if (typeof window !== 'undefined') {
+    try {
+      sessionStorage.setItem(DB_REPORT_CACHE_KEY, JSON.stringify(report));
+    } catch {}
+  }
+
+  return report;
 }
 
 async function clearCollectionDocs(collectionName: string): Promise<number> {

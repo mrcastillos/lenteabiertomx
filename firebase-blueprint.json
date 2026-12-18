@@ -185,6 +185,7 @@
         "lastFavoriteAt": { "type": "string", "maxLength": 64 },
         "recentFavorites": { "type": "array", "maxItems": 8 },
         "recentDownloads": { "type": "array", "maxItems": 6 },
+        "visitsByHour": { "type": "object", "description": "Fixed 00..23 CDMX hourly profile visit counters (non-PII)" },
         "updatedAt": { "type": "string", "minLength": 1, "maxLength": 64 }
       },
       "required": ["photographerId", "updatedAt"]

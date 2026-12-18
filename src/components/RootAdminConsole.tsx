@@ -48,7 +48,8 @@ import {
   savePhotographerToCloud,
   deleteInquiryFromCloud,
   getDatabaseStatsFromCloud,
-  DatabaseCollectionStat,
+  getCachedDatabaseStats,
+  DatabaseStatsReport,
 } from '../services/firestoreSync';
 import { createDefaultSiteContent, DEFAULT_SITE_CONTENT, saveGalleries, saveSiteContent } from '../services/storage';
 import { emitCloudStatus, formatFirestoreErrorReason } from '../services/cloudFeedback';
@@ -58,6 +59,7 @@ import { FirebaseAuthBanner } from './FirebaseAuthBanner';
 import { AdminPanel } from './AdminPanel';
 import { ThemedCameraIcon } from './ThemedCameraIcon';
 import { DangerConfirmModal } from './DangerConfirmModal';
+import { DatabaseUsageBoard } from './DatabaseUsageBoard';
 
 interface RootAdminConsoleProps {
   photographers: PhotographerTenant[];
@@ -118,12 +120,10 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
   const [deleteLeadTarget, setDeleteLeadTarget] = useState<BookingInquiry | null>(null);
   const [isDeletingLead, setIsDeletingLead] = useState(false);
 
-  // Global Firestore stats
-  const [dbStats, setDbStats] = useState<{
-    collections: DatabaseCollectionStat[];
-    totalDocs: number;
-    totalBytes: number;
-  } | null>(null);
+  // Global Firestore stats (cached in sessionStorage to avoid redundant reads on tab switch)
+  const [dbStats, setDbStats] = useState<DatabaseStatsReport | null>(() =>
+    getCachedDatabaseStats()
+  );
   const [isLoadingStats, setIsLoadingStats] = useState(false);
   const [smtpActionLoading, setSmtpActionLoading] = useState<'test_smtp' | 'run_digest' | null>(null);
   const [smtpDiagnostic, setSmtpDiagnostic] = useState<{
@@ -723,53 +723,15 @@ export const RootAdminConsole: React.FC<RootAdminConsoleProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="p-4 rounded-2xl bg-black/40 border border-white/5">
-                <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                  Documentos Totales
-                </span>
-                <span className="font-editorial text-3xl text-white tabular-nums">
-                  {dbStats ? dbStats.totalDocs : '—'}
-                </span>
-              </div>
-              <div className="p-4 rounded-2xl bg-black/40 border border-white/5">
-                <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                  Espacio Ocupado
-                </span>
-                <span className="font-editorial text-3xl text-amber-300 tabular-nums">
-                  {dbStats ? `${(dbStats.totalBytes / 1024).toFixed(2)} KB` : '—'}
-                </span>
-              </div>
-              <div className="p-4 rounded-2xl bg-black/40 border border-white/5">
-                <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                  Plan Gratuito (1 GiB)
-                </span>
-                <span className="font-editorial text-3xl text-emerald-400 tabular-nums">
-                  {dbStats
-                    ? `${((dbStats.totalBytes / (1024 * 1024 * 1024)) * 100).toFixed(4)}%`
-                    : '—'}
-                </span>
-              </div>
-            </div>
-
-            {dbStats && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-                {dbStats.collections.map((c) => (
-                  <div
-                    key={c.collection}
-                    className="p-3.5 rounded-xl bg-[#181a1f] border border-white/5 space-y-1"
-                  >
-                    <span className="text-[10px] font-mono uppercase text-zinc-400 block truncate">
-                      {c.collection}
-                    </span>
-                    <p className="text-sm font-semibold text-white">{c.count} docs</p>
-                    <p className="text-[10px] font-mono text-zinc-500">
-                      {(c.bytes / 1024).toFixed(2)} KB
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
+            <DatabaseUsageBoard
+              stats={dbStats}
+              photographers={photographers}
+              isLoading={isLoadingStats}
+              onManageStudio={(studio) => {
+                setSelectedTenantId(studio.id);
+                setActiveTab('studioEditor');
+              }}
+            />
 
             {/* SMTP & Automated Digest Diagnostics */}
             <div className="pt-6 border-t border-white/10 space-y-4">

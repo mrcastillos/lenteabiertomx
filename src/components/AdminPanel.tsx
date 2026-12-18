@@ -55,6 +55,7 @@ import { PortfolioExportModal } from './PortfolioExportModal';
 import { AdminNotificationBell } from './AdminNotificationBell';
 import { PhotographerManager } from './PhotographerManager';
 import { PhotographerManualPage, ManualSectionId } from './PhotographerManualPage';
+import { DatabaseUsageBoard } from './DatabaseUsageBoard';
 import {
   Gallery,
   Photo,
@@ -114,7 +115,7 @@ import {
   wipeAllDatabaseCollectionsFromCloud,
   factoryResetSiteInCloud,
   savePhotographerToCloud,
-  DatabaseCollectionStat,
+  DatabaseStatsReport,
 } from '../services/firestoreSync';
 import { resizeImageToDataUrl, compressDataUrlIfOversized } from '../utils/imageCompressor';
 import {
@@ -213,7 +214,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [isPortfolioExportOpen, setIsPortfolioExportOpen] = useState(false);
 
   // Super Admin Database Tools & Security Confirmation State
-  const [dbStats, setDbStats] = useState<{ collections: DatabaseCollectionStat[]; totalDocs: number; totalBytes: number } | null>(null);
+  const [dbStats, setDbStats] = useState<DatabaseStatsReport | null>(null);
   const [isLoadingDbStats, setIsLoadingDbStats] = useState(false);
   const [isWipingDb, setIsWipingDb] = useState(false);
   const [superAdminActionModal, setSuperAdminActionModal] = useState<null | 'wipe' | 'factory-empty' | 'factory-demo'>(null);
@@ -7914,56 +7915,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
             )}
 
-            {/* DB Usage Summary */}
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="p-4 rounded-2xl bg-black/40 border border-white/5">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 block">
-                    Documentos Totales
-                  </span>
-                  <span className="font-editorial text-3xl text-white">
-                    {dbStats ? dbStats.totalDocs : '—'}
-                  </span>
-                </div>
-                <div className="p-4 rounded-2xl bg-black/40 border border-white/5">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 block">
-                    Espacio Ocupado (Firestore)
-                  </span>
-                  <span className="font-editorial text-3xl text-amber-300">
-                    {dbStats ? `${(dbStats.totalBytes / 1024).toFixed(2)} KB` : '—'}
-                  </span>
-                </div>
-                <div className="p-4 rounded-2xl bg-black/40 border border-white/5">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 block">
-                    Uso del Plan Gratuito (1 GiB)
-                  </span>
-                  <span className="font-editorial text-3xl text-emerald-400">
-                    {dbStats
-                      ? `${((dbStats.totalBytes / (1024 * 1024 * 1024)) * 100).toFixed(4)}%`
-                      : '—'}
-                  </span>
-                </div>
-              </div>
-
-              {dbStats && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                  {dbStats.collections.map((c) => (
-                    <div
-                      key={c.collection}
-                      className="p-3 rounded-xl bg-[#181a1f] border border-white/5 space-y-1"
-                    >
-                      <span className="text-[10px] font-mono uppercase text-zinc-400 block truncate">
-                        {c.collection}
-                      </span>
-                      <p className="text-sm font-semibold text-white">{c.count} docs</p>
-                      <p className="text-[10px] font-mono text-zinc-500">
-                        {(c.bytes / 1024).toFixed(2)} KB
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            {/* DB Usage Summary (Global + Per-Studio) */}
+            <DatabaseUsageBoard
+              stats={dbStats}
+              photographers={photographers}
+              isLoading={isLoadingDbStats}
+            />
 
             {/* Danger Zone Actions */}
             <div className="pt-4 border-t border-white/5 space-y-4">
